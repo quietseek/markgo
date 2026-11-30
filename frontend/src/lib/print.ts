@@ -45,7 +45,7 @@ export function isDarkTheme(): boolean {
 
 /** 是否为有内容的正文块（不计 front matter 与空段落） */
 function hasContent(el: Element): boolean {
-  if (el.matches('.front-matter')) return false
+  if (el.matches('.front-matter, .html-block.is-comment, .html-block.is-blocked, .html-block.is-empty-html')) return false
   return !!el.textContent?.trim() || !!el.querySelector('img, svg, table, hr, iframe, video') || el.matches('hr, table')
 }
 

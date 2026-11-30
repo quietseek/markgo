@@ -865,14 +865,14 @@ textarea {
 }
 /* 用户主动选择的字体覆盖主题；限定到文档文字，保留公式、图表和编辑控件的字体。 */
 .editor-pane[data-custom-font] .prose-editor,
-.editor-pane[data-custom-font] .prose-editor :is(p, li, blockquote, td, th, a, em, strong, b, mark, h1, h2, h3, h4, h5, h6):not(:where(.katex *, .mermaid-view *, .front-matter *)) {
+.editor-pane[data-custom-font] .prose-editor :is(p, li, blockquote, td, th, a, em, strong, b, mark, h1, h2, h3, h4, h5, h6):not(:where(.katex *, .mermaid-view *, .front-matter *, .html-block-editor *)) {
   font-family: var(--custom-font) !important;
 }
 .editor-pane[data-custom-weight] .prose-editor,
-.editor-pane[data-custom-weight] .prose-editor :is(p, li, blockquote, td):not(:where(.katex *, .mermaid-view *, .front-matter *)) {
+.editor-pane[data-custom-weight] .prose-editor :is(p, li, blockquote, td):not(:where(.katex *, .mermaid-view *, .front-matter *, .html-block-editor *)) {
   font-weight: var(--custom-weight) !important;
 }
-.editor-pane[data-custom-weight] .prose-editor :is(strong, b):not(:where(.katex *, .mermaid-view *, .front-matter *)) {
+.editor-pane[data-custom-weight] .prose-editor :is(strong, b):not(:where(.katex *, .mermaid-view *, .front-matter *, .html-block-editor *)) {
   font-weight: var(--custom-strong-weight) !important;
 }
 .editor-pane[data-custom-weight] .prose-editor :is(pre, code) {
@@ -3538,16 +3538,176 @@ textarea {
 /* ---------- 原生 HTML ---------- */
 .prose-editor .html-block {
   position: relative;
-  margin: 0.6em 0;
-  border-radius: 6px;
+  margin: 0.9em 0;
+  border-radius: 8px;
 }
-.prose-editor .html-block:hover,
-.prose-editor .html-block.selected {
+.prose-editor .html-block:not(.editing) > .html-block-editor {
+  display: none;
+}
+.prose-editor .html-block.editing {
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+}
+.html-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font: 11.5px var(--font);
+  color: var(--text-muted);
+  user-select: none;
+}
+.html-block-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-active);
+  color: var(--text-strong);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.html-block-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.html-block-head-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.html-block-head-actions button,
+.html-block-hover-actions button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 11px var(--font);
+}
+.html-block-head-actions button:hover,
+.html-block-hover-actions button:hover {
+  background: var(--surface-active);
+  color: var(--text-strong);
+}
+.prose-editor .html-block-source {
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 6px !important;
+  background: var(--bg) !important;
+  color: var(--text-strong) !important;
+  font: 13px/1.6 var(--mono) !important;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+.prose-editor .html-block-source code {
+  background: none !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  font-size: inherit !important;
+  color: inherit !important;
+}
+.html-block-hover-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.html-block:hover .html-block-hover-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.prose-editor .html-block-preview {
+  cursor: text;
+  overflow-x: auto;
+}
+.prose-editor .html-block-preview > :first-child { margin-top: 0; }
+.prose-editor .html-block-preview > :last-child { margin-bottom: 0; }
+.prose-editor .html-block.editing .html-block-preview {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+}
+.prose-editor .html-block:not(.editing):hover > .html-block-preview {
   outline: 1px dashed var(--border-strong);
   outline-offset: 4px;
+  border-radius: 4px;
 }
-.prose-editor .html-block.selected {
-  outline-style: solid;
+.prose-editor .html-block-preview img {
+  display: inline-block;
+  margin: 0;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.prose-editor .html-block-preview details {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.prose-editor .html-block-preview details > summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text-strong);
+  user-select: none;
+}
+.prose-editor .html-block-preview details[open] > summary {
+  margin-bottom: 8px;
+}
+.prose-editor .html-block-preview table {
+  border-collapse: collapse;
+}
+.prose-editor .html-block-preview iframe,
+.prose-editor .html-block-preview video {
+  max-width: 100%;
+  border-radius: 6px;
+}
+.prose-editor .html-block-comment,
+.prose-editor .html-block-blocked,
+.prose-editor .html-block-empty {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+.prose-editor .html-block.editing .html-block-comment,
+.prose-editor .html-block.editing .html-block-blocked {
+  margin-top: 8px;
+  background: var(--bg);
+}
+.prose-editor .html-block-blocked {
+  font-family: var(--font);
 }
 .prose-editor .html-render > :first-child { margin-top: 0; }
 .prose-editor .html-render > :last-child { margin-bottom: 0; }
@@ -3566,23 +3726,6 @@ textarea {
   cursor: default;
   vertical-align: middle;
 }
-.prose-editor .html-edit {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 22px;
-  height: 22px;
-  display: inline-grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text-muted);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.prose-editor .html-block:hover .html-edit { opacity: 1; }
-.prose-editor .html-edit:hover { color: var(--text-strong); }
 .prose-editor .html-inline { position: relative; }
 .prose-editor .html-inline.selected .html-render,
 .prose-editor .html-inline.selected .html-empty {
@@ -4493,11 +4636,29 @@ textarea {
   .slash-menu,
   .front-matter,
   .html-edit,
+  .html-block-editor,
+  .html-block-hover-actions,
+  .html-block-comment,
+  .html-block-blocked,
+  .html-block-empty,
   .code-block-head,
   .image-toolbar,
   .mermaid-export,
   .lang-picker {
     display: none !important;
+  }
+  .prose-editor .html-block,
+  .prose-editor .html-block.editing {
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  .prose-editor .html-block .html-block-preview {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    outline: none !important;
+    background: transparent !important;
   }
   .editor-content,
   .editor-content.typewriter {

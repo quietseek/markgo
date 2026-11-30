@@ -21,6 +21,7 @@ import {
   BetweenVerticalStart,
   Bold,
   Code,
+  CodeXml,
   Ellipsis,
   Heading1,
   Heading2,
@@ -56,6 +57,7 @@ import { resolveToast, toast } from '../lib/toast'
 import { CONTINUE_ACTION, INLINE_ACTIONS, InlineAiCard, type InlineAiAction, type InlineAiRequest } from './InlineAi'
 import { CodeBlockView } from './CodeBlockView'
 import { FrontMatterView } from './FrontMatterView'
+import { HtmlBlockView } from './HtmlBlockView'
 import { HtmlView } from './HtmlView'
 import { EditorToolbar } from './EditorToolbar'
 import { ImageView } from './ImageView'
@@ -68,7 +70,7 @@ import { MultilineBlockMath, StrictInlineMath, looksLikeLatex } from '../lib/mat
 import { Search, TyporaKeymap } from '../lib/editor-ext'
 import { FrontMatter } from '../lib/front-matter'
 import { Subscript, Superscript } from '../lib/sub-sup'
-import { HtmlBlock, HtmlInline } from '../lib/html-node'
+import { HtmlBlock, HtmlInline, matchHtmlBlockEnterTrigger } from '../lib/html-node'
 
 const lowlight = createLowlight(common)
 const bubbleMenuKey = new PluginKey('markgoBubbleMenu')
@@ -89,10 +91,10 @@ const FrontMatterBlock = FrontMatter.extend({
   }
 })
 
-/** 原生 HTML：显示渲染效果，双击编辑源码 */
+/** 原生 HTML：块级采用 Typora 风格实时预览 + 源码高亮编辑，行内双击弹窗编辑 */
 const HtmlBlockNode = HtmlBlock.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(HtmlView)
+    return ReactNodeViewRenderer(HtmlBlockView)
   }
 })
 const HtmlInlineNode = HtmlInline.extend({
@@ -201,7 +203,7 @@ async function uploadFiles(files: File[], docPath: string): Promise<string[]> {
 const normalizeMd = (md: string) => md.replace(/\n{3,}/g, '\n\n').trimEnd()
 
 const looksLikeMarkdown = (text: string) =>
-  /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```|\|.+\|)|\*\*[^*]+\*\*|!?\[[^\]]*\]\([^)]+\)/.test(text)
+  /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```|\|.+\||<(?:!--|[a-zA-Z][\w-]*(?:\s|>|\/)))|\*\*[^*]+\*\*|!?\[[^\]]*\]\([^)]+\)/.test(text)
 
 interface SlashItem {
   key: string
@@ -335,7 +337,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
       Search,
       Markdown.configure({ markedOptions: { gfm: true } }),
       FrontMatterBlock,
-      HtmlBlockNode,
+      HtmlBlockNode.configure({ lowlight }),
       HtmlInlineNode,
       LocalImage.configure({ allowBase64: true, onEditImage: (pos) => editImageRef.current(pos) }),
       Highlight,
@@ -389,6 +391,38 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
           editorRef.current!.chain().deleteRange({ from: $from.start(), to: $from.end() }).run()
           newMathRef.current(true)
           return true
+        }
+        // 与 Typora 一致：在独立段落输入 HTML 块标签后回车，转为 HTML 块
+        if (
+          event.key === 'Enter' &&
+          !slashRef.current &&
+          empty &&
+          $from.depth === 1 &&
+          $from.parent.type.name === 'paragraph' &&
+          $from.parentOffset === $from.parent.content.size
+        ) {
+          const trigger = matchHtmlBlockEnterTrigger($from.parent.textContent)
+          if (trigger) {
+            const ed = editorRef.current!
+            const from = $from.before()
+            const to = $from.after()
+            if (trigger.exitAfter) {
+              ed.chain()
+                .focus()
+                .insertContentAt({ from, to }, [
+                  { type: 'htmlBlock', content: [{ type: 'text', text: trigger.text }] },
+                  { type: 'paragraph' }
+                ])
+                .run()
+            } else {
+              ed.chain()
+                .focus()
+                .insertContentAt({ from, to }, { type: 'htmlBlock', content: [{ type: 'text', text: trigger.text }] })
+                .setTextSelection(from + 1 + trigger.text.length)
+                .run()
+            }
+            return true
+          }
         }
         const s = slashRef.current
         if (!s && event.key === 'Escape' && empty && $from.depth === 1 && $from.parent.type.name === 'paragraph' && !$from.parent.content.size) {
@@ -591,6 +625,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
       { key: 'task', label: '任务列表', hint: 'todo task rw', icon: <ListChecks size={16} />, run: (e) => e.chain().toggleTaskList().run() },
       { key: 'quote', label: '引用', hint: 'quote yy', icon: <Quote size={16} />, run: (e) => e.chain().toggleBlockquote().run() },
       { key: 'code', label: '代码块', hint: 'code dm', icon: <SquareCode size={16} />, run: (e) => e.chain().toggleCodeBlock().run() },
+      { key: 'html', label: 'HTML 块', hint: 'html raw div details', icon: <CodeXml size={16} />, run: (e) => e.chain().insertHtmlBlock().run() },
       {
         key: 'table',
         label: '表格',
@@ -680,7 +715,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
       focus: () => editor?.commands.focus(),
       scrollToHeading(index) {
         if (!editor) return
-        const headings = editor.view.dom.querySelectorAll('h1,h2,h3,h4,h5,h6')
+        const headings = editor.view.dom.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
         headings[index]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       },
       insertImageFromPicker: () => editor && pickImage(editor),
