@@ -4,6 +4,30 @@
 
 介绍页顶部的「新版本」提示取自版本小节里的 `<!-- 亮点：... -->`（在 GitHub Release 中不显示），没有写就截取第一条说明的开头。
 
+## v0.7.4
+
+<!-- 亮点：Typora 风格块级 HTML 实时预览与源码编辑，本地图片目录支持预设与文档名模板 -->
+
+### 新增功能
+
+- 块级 HTML 升级为 Typora 风格编辑体验：离开时直接呈现渲染效果，点击或方向键进入时展开带语法高亮的 HTML 源码编辑器并在下方同步实时预览；支持 `/html` 斜杠命令、输入 `<div>` / `<details>` / `<center>` / `<!--` 等标签回车触发、Prettier 一键格式化、查找替换以及外部 `https://` `<iframe>` 沙箱预览。
+- 本地图片目录支持下拉选择或直接输入：默认提供当前文档目录下的 `assets` 与按文档名称建目录的 `${filename}.assets` 预设，并支持任意包含 `${filename}` 变量的自定义相对或绝对路径。
+
+### 优化改进
+
+- 示例文档新增「原生 HTML」章节，展示行内标签、居中容器、内嵌 Markdown 的 `<details>` 折叠块与合并单元格表格，并补充本地图片目录预设说明。
+- PDF 打印导出时隐藏 HTML 源码框、悬浮工具条与注释占位，仅打印渲染结果，同时避免文档开头的纯注释影响一级标题分页。
+
+### 下载地址
+
+| 系统 | 安装包 |
+| --- | --- |
+| macOS（Apple 芯片与 Intel 通用） | [MarkGo-0.7.4-mac-universal.dmg](https://github.com/quietseek/markgo/releases/download/v0.7.4/MarkGo-0.7.4-mac-universal.dmg) |
+| Windows 10 / 11 | [MarkGo-0.7.4-win-x64-setup.exe](https://github.com/quietseek/markgo/releases/download/v0.7.4/MarkGo-0.7.4-win-x64-setup.exe) |
+| Linux（Debian / Ubuntu） | [MarkGo-0.7.4-linux-amd64.deb](https://github.com/quietseek/markgo/releases/download/v0.7.4/MarkGo-0.7.4-linux-amd64.deb) |
+
+> Windows 需要 WebView2 运行时（系统通常已自带，安装程序会自动补装）；Linux 需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+ / Debian 13+）。
+
 ## v0.7.3
 
 <!-- 亮点：编辑区支持原生 HTML，macOS 快捷键与全屏体验修复 -->
