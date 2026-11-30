@@ -7,7 +7,7 @@ import { confirmDialog } from '../lib/confirm'
 import { EDITOR_WIDTHS } from './EditorWidthSwitch'
 import { useAgentState } from '../lib/agent-store'
 import { ExportSettings } from './ExportDialog'
-import { ComboBox, Select } from './Select'
+import { ComboBox, Select, type SelectOption } from './Select'
 import { TypographySettings } from './TypographySettings'
 
 const isMac = window.markgo.platform === 'darwin'
@@ -29,6 +29,12 @@ const TABS: { key: Tab; label: string; Icon: typeof Settings2 }[] = [
   { key: 'writing', label: '写作偏好', Icon: PenLine },
   { key: 'ai', label: 'ACP 集成', Icon: Blocks },
   { key: 'publish', label: '发布渠道', Icon: Send }
+]
+
+/** 本地图片目录常用预设：可从列表选择，也可直接输入自定义目录 */
+export const LOCAL_ASSETS_DIR_OPTIONS: SelectOption[] = [
+  { value: 'assets', label: 'assets', hint: '当前文档目录', searchText: '默认 文档 目录 assets' },
+  { value: '${filename}.assets', label: '${filename}.assets', hint: '按文档名称', searchText: '文档名 文件名 同名 typora assets' }
 ]
 
 /** 原生样式的排版选项：值以字符串作为分段按钮的键 */
@@ -299,8 +305,14 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
                     </div>
                   </Row>
                 ) : (
-                  <Row label="图片目录" desc="相对于文档所在目录">
-                    <input className="set-input" value={draft.localAssetsDir} onChange={(e) => set({ localAssetsDir: e.target.value })} placeholder="assets" />
+                  <Row label="图片目录" desc="相对文档所在目录，可选择或直接输入，支持 ${filename} 表示文档名">
+                    <ComboBox
+                      value={draft.localAssetsDir}
+                      options={LOCAL_ASSETS_DIR_OPTIONS}
+                      onChange={(localAssetsDir) => set({ localAssetsDir })}
+                      placeholder="assets"
+                      ariaLabel="图片目录"
+                    />
                   </Row>
                 )}
               </Group>

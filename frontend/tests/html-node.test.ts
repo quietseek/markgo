@@ -8,6 +8,7 @@ import { Subscript, Superscript } from '../src/lib/sub-sup'
 import { HtmlBlock, HtmlInline, matchHtmlBlock, matchHtmlBlockEnterTrigger, matchInlineHtml } from '../src/lib/html-node'
 import { renderHtmlBlock, renderHtmlBlockPreview, sanitizeHtml } from '../src/lib/sanitize'
 import { Search, getSearch, replaceCurrent, setSearch } from '../src/lib/editor-ext'
+import { WELCOME_MD } from '../src/lib/welcome'
 
 const lowlight = createLowlight(common)
 
@@ -158,5 +159,19 @@ describe('native html', () => {
     expect(renderHtmlBlockPreview('<!-- 仅注释 -->').kind).toBe('comment')
     expect(renderHtmlBlockPreview('<a id="top"></a>').kind).toBe('comment')
     expect(renderHtmlBlockPreview('   ').kind).toBe('empty')
+  })
+
+  it('parses HTML examples in the welcome document into htmlBlock and htmlInline nodes', () => {
+    const ed = make(WELCOME_MD)
+    const blockCount = types(ed).filter((t) => t === 'htmlBlock').length
+    let inlineCount = 0
+    ed.state.doc.descendants((n) => {
+      if (n.type.name === 'htmlInline') inlineCount++
+    })
+    expect(blockCount).toBeGreaterThanOrEqual(3)
+    expect(inlineCount).toBeGreaterThanOrEqual(3)
+    expect(ed.getMarkdown()).toContain('<details>')
+    expect(ed.getMarkdown()).toContain('<td rowspan="2">原生 HTML</td>')
+    ed.destroy()
   })
 })

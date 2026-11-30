@@ -22,7 +22,7 @@ export interface AppSettings {
   imageUploadMode: ImageUploadMode
   /** PicGo / PicList 内置 HTTP Server 地址 */
   picgoServer: string
-  /** 本地模式下图片存放目录（相对当前文档） */
+  /** 本地模式下图片存放目录（相对当前文档或绝对路径，支持 ${filename} 表示文档名） */
   localAssetsDir: string
   /** 排版主题 key（marknice 主题） */
   themeKey: string

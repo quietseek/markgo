@@ -49,12 +49,36 @@ func (u *Uploader) client() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second}
 }
 
+var filenameVarRe = regexp.MustCompile(`(?i)\$\{filename\}`)
+
+func docStem(docPath string) string {
+	base := filepath.Base(docPath)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	if stem == "" {
+		return base
+	}
+	return stem
+}
+
 func (u *Uploader) assetsDir(docPath string) string {
-	dir := u.Config().LocalAssetsDir
+	dir := strings.TrimSpace(u.Config().LocalAssetsDir)
 	if dir == "" {
 		dir = "assets"
 	}
-	return filepath.Join(filepath.Dir(docPath), dir)
+	expanded := filenameVarRe.ReplaceAllLiteralString(dir, docStem(docPath))
+	expanded = filepath.FromSlash(strings.ReplaceAll(expanded, "\\", "/"))
+	if filepath.IsAbs(expanded) {
+		return filepath.Clean(expanded)
+	}
+	return filepath.Join(filepath.Dir(docPath), expanded)
+}
+
+func imageRef(docDir, target string) string {
+	if rel, err := filepath.Rel(docDir, target); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(target)
 }
 
 func tempDir() string { return filepath.Join(os.TempDir(), "markgo") }
@@ -113,8 +137,7 @@ func (u *Uploader) copyToAssets(paths []string, docPath string) UploadResult {
 		if err := copyFile(p, target); err != nil {
 			return fail(err.Error())
 		}
-		rel, _ := filepath.Rel(docDir, target)
-		urls = append(urls, filepath.ToSlash(rel))
+		urls = append(urls, imageRef(docDir, target))
 	}
 	return UploadResult{OK: true, URLs: urls}
 }
@@ -171,8 +194,7 @@ func (u *Uploader) UploadBuffer(data []byte, ext, docPath string) UploadResult {
 		return fail(err.Error())
 	}
 	if local {
-		rel, _ := filepath.Rel(filepath.Dir(docPath), file)
-		return UploadResult{OK: true, URLs: []string{filepath.ToSlash(rel)}}
+		return UploadResult{OK: true, URLs: []string{imageRef(filepath.Dir(docPath), file)}}
 	}
 	defer os.Remove(file)
 	return u.picgoUpload([]string{file})
@@ -252,8 +274,7 @@ func (u *Uploader) DownloadToAssets(src, docPath string) UploadResult {
 	if err != nil {
 		return fail(err.Error())
 	}
-	rel, _ := filepath.Rel(filepath.Dir(docPath), file)
-	return UploadResult{OK: true, URLs: []string{filepath.ToSlash(rel)}}
+	return UploadResult{OK: true, URLs: []string{imageRef(filepath.Dir(docPath), file)}}
 }
 
 // 1x1 透明 PNG

@@ -39,9 +39,37 @@ flowchart LR
   C --> F[导出 PDF / Word]
 \`\`\`
 
+## 原生 HTML
+
+文档中可直接嵌入原生 HTML（输入 \`/html\` 或键入 \`<div>\`、\`<details>\` 回车）。离开时直接渲染，点击或移入光标展开高亮源码并实时预览，保存时原样保留；行内也支持 <kbd>⌘</kbd> + <kbd>S</kbd>、<span style="color:#c2410c;font-weight:600">自定义样式</span> 等标签（双击编辑源码）：
+
+<div align="center" style="padding:10px 14px;border:1px solid rgba(128,128,128,0.28);border-radius:8px;">
+  <strong>居中容器示例</strong> · 点击此块即可查看并编辑 HTML 源码
+</div>
+
+<details>
+<summary>点击展开：折叠块（支持内嵌 Markdown）</summary>
+
+可以在 \`<details>\` 内继续书写 **Markdown** 内容：
+
+- 点击上方标题自由展开 / 收起
+- 点击正文区域或右上角「HTML」进入源码编辑，按 \`Esc\` / \`⌘↵\` 恢复预览
+
+</details>
+
+<table>
+  <thead>
+    <tr><th>类型</th><th colspan="2">交互方式</th></tr>
+  </thead>
+  <tbody>
+    <tr><td rowspan="2">原生 HTML</td><td>块级</td><td>点击或方向键切入源码，下方实时预览</td></tr>
+    <tr><td>行内</td><td>保留 <code>&lt;kbd&gt;</code>、<code>&lt;span&gt;</code> 等标签，双击编辑</td></tr>
+  </tbody>
+</table>
+
 ## 图片与图床
 
-直接**粘贴**或**拖拽**图片即可插入。在「设置 → 图片处理」中开启 PicGo 上传后，图片会自动上传到图床，文档里只保留图床链接；也可以保存到文档旁的 \`assets\` 目录。
+直接**粘贴**或**拖拽**图片即可插入。在「设置 → 图片处理」中开启 PicGo 上传后，图片会自动上传到图床，文档里只保留图床链接；也可以保存到本地目录（预设支持 \`assets\` 与按文档命名的 \`\${filename}.assets\`，或自定义路径）。
 
 鼠标移到图片上会出现操作条：上传到图床、存到本地、替换图片、编辑说明文字。配置 AI 生图后，输入 \`/AI 生图\` 描述画面即可生成插图。
 

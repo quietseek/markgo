@@ -41,3 +41,45 @@ it('searches localized font aliases, saves the family value, and keeps a cleared
     host.remove()
   }
 })
+
+it('supports selecting preset image asset directories or typing a custom directory', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const options = [
+    { value: 'assets', label: 'assets', hint: '当前文档目录', searchText: '默认 文档 目录 assets' },
+    { value: '${filename}.assets', label: '${filename}.assets', hint: '按文档名称', searchText: '文档名 文件名 同名 typora assets' }
+  ]
+  function Picker() {
+    const [value, setValue] = useState('assets')
+    return createElement('div', { 'data-dir': value }, createElement(ComboBox, {
+      value, onChange: setValue, placeholder: 'assets', ariaLabel: '图片目录', options
+    }))
+  }
+  try {
+    await act(async () => root.render(createElement(Picker)))
+    const input = host.querySelector('input')!
+    const toggle = host.querySelector('button.combo-toggle') as HTMLButtonElement
+    expect(input.value).toBe('assets')
+
+    // 打开下拉列表，包含 assets 和 ${filename}.assets 两个预设
+    await act(async () => toggle.click())
+    const rendered = Array.from(document.querySelectorAll('[role="option"] .select-item-label')).map((el) => el.textContent)
+    expect(rendered).toEqual(['assets', '${filename}.assets'])
+
+    // 选择 ${filename}.assets
+    await act(async () => (document.querySelectorAll('[role="option"]')[1] as HTMLElement).click())
+    expect(host.firstElementChild?.getAttribute('data-dir')).toBe('${filename}.assets')
+    expect(input.value).toBe('${filename}.assets')
+
+    // 直接输入自定义目录
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'images/${filename}')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host.firstElementChild?.getAttribute('data-dir')).toBe('images/${filename}')
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
