@@ -27,9 +27,11 @@ import { ConfirmHost } from './components/ConfirmHost'
 import { WELCOME_MD } from './lib/welcome'
 import { useTyporaTheme } from './lib/use-typora-theme'
 import { bodyWeight, typographyStyle } from './lib/typography'
+import { DEFAULT_OUTLINE_RANGE, type OutlineLevelRange } from './lib/outline'
 
 const api = window.markgo
 const isMac = api.platform === 'darwin'
+const EMPTY_OUTLINE_COLLAPSED: ReadonlySet<string> = new Set()
 
 interface Doc extends DocumentTab {
   /** 递增以强制重建编辑器（切换文件、外部重载） */
@@ -53,6 +55,9 @@ export function App() {
   }, [])
   const [markdown, setMarkdown] = useState('')
   const [headings, setHeadings] = useState<HeadingInfo[]>([])
+  const [activeHeadingIndex, setActiveHeadingIndex] = useState(-1)
+  const [outlineLevelRange, setOutlineLevelRange] = useState<OutlineLevelRange>(DEFAULT_OUTLINE_RANGE)
+  const [collapsedOutlineByDoc, setCollapsedOutlineByDoc] = useState<Record<string, Set<string>>>({})
   const [sourceMode, setSourceMode] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [dialog, setDialog] = useState<null | 'settings' | 'settings-publish' | 'settings-ai' | 'settings-image' | 'publish' | 'export' | 'shortcuts' | 'about'>(null)
@@ -703,6 +708,18 @@ export function App() {
   }
 
   const words = useMemo(() => countWords(markdown), [markdown])
+  const docOutlineKey = doc ? (doc.isExample ? '__example__' : documentKey(doc.path)) : ''
+  const collapsedOutlineKeys = (docOutlineKey && collapsedOutlineByDoc[docOutlineKey]) || EMPTY_OUTLINE_COLLAPSED
+  const setCollapsedOutlineKeys = useCallback(
+    (next: Set<string>) => {
+      if (!docOutlineKey) return
+      setCollapsedOutlineByDoc((prev) => ({ ...prev, [docOutlineKey]: next }))
+    },
+    [docOutlineKey]
+  )
+  useEffect(() => {
+    setActiveHeadingIndex(-1)
+  }, [doc?.version])
 
   // 编辑器主题：把排版主题转换为作用于所见即所得的样式表
   const editorThemeKey = settings ? resolveEditorTheme(settings.editorTheme, settings.themeKey) : null
@@ -779,6 +796,11 @@ export function App() {
             activePath={doc.path}
             isScratch={doc.isScratch}
             headings={headings}
+            activeHeadingIndex={activeHeadingIndex}
+            outlineLevelRange={outlineLevelRange}
+            onOutlineLevelRangeChange={setOutlineLevelRange}
+            collapsedOutlineKeys={collapsedOutlineKeys}
+            onCollapsedOutlineKeysChange={setCollapsedOutlineKeys}
             onOpenFolder={openFolder}
             onOpenWorkspace={requestWorkspace}
             onCloseWorkspace={closeWorkspace}
@@ -843,6 +865,7 @@ export function App() {
             onOpenImageSettings={() => setDialog('settings-image')}
             onChange={onEditorChange}
             onHeadings={setHeadings}
+            onActiveHeading={setActiveHeadingIndex}
             hideFrontMatter={!!editorThemeKey}
             readOnly={draftActive || doc.isExample}
           />

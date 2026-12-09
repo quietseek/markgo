@@ -4,6 +4,27 @@
 
 介绍页顶部的「新版本」提示取自版本小节里的 `<!-- 亮点：... -->`（在 GitHub Release 中不显示），没有写就截取第一条说明的开头。
 
+## v0.7.5
+
+<!-- 亮点：大纲支持逐级折叠、按层级过滤、全部折叠/展开与定位当前标题 -->
+
+### 新增功能
+
+- 大纲面板支持标题折叠与按层级过滤（仅作用于大纲视图，不影响正文渲染）：
+  - 支持对包含下级标题的大纲节点逐级折叠与展开，折叠时显示隐藏的下级标题数量，并在切换文档标签或调整过滤范围时保留折叠状态。
+  - 顶部工具栏新增层级过滤入口，内置「全部」「H1–H2」「H1–H3」「H1–H4」快捷预设及任意 `起始 (H1–H6)` 至 `截止 (H1–H6)` 自定义范围，同时适配侧边栏「标签切换」与「文件下方」两种大纲布局。
+  - 顶部工具栏提供「全部折叠」「全部展开」与「定位当前标题」入口：编辑区滚动时自动高亮当前阅读标题，点击定位可一键展开折叠祖先并滚动到大纲对应位置。
+
+### 下载地址
+
+| 系统 | 安装包 |
+| --- | --- |
+| macOS（Apple 芯片与 Intel 通用） | [MarkGo-0.7.5-mac-universal.dmg](https://github.com/quietseek/markgo/releases/download/v0.7.5/MarkGo-0.7.5-mac-universal.dmg) |
+| Windows 10 / 11 | [MarkGo-0.7.5-win-x64-setup.exe](https://github.com/quietseek/markgo/releases/download/v0.7.5/MarkGo-0.7.5-win-x64-setup.exe) |
+| Linux（Debian / Ubuntu） | [MarkGo-0.7.5-linux-amd64.deb](https://github.com/quietseek/markgo/releases/download/v0.7.5/MarkGo-0.7.5-linux-amd64.deb) |
+
+> Windows 需要 WebView2 运行时（系统通常已自带，安装程序会自动补装）；Linux 需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+ / Debian 13+）。
+
 ## v0.7.4
 
 <!-- 亮点：Typora 风格块级 HTML 实时预览与源码编辑，本地图片目录支持预设与文档名模板 -->

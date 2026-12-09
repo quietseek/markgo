@@ -160,6 +160,7 @@ interface Props {
   onOpenImageSettings(): void
   onChange(md: string): void
   onHeadings(headings: HeadingInfo[]): void
+  onActiveHeading?(index: number): void
   /** 套用排版主题时隐藏文档开头的元信息（编辑区即发布效果的预览） */
   hideFrontMatter?: boolean
   /** 只读（AI 写作流式写入期间） */
@@ -214,7 +215,7 @@ interface SlashItem {
 }
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(
-  { docPath, initialMarkdown, sourceMode, typewriter, showToolbar, imageGen, onOpenImageSettings, onChange, onHeadings, hideFrontMatter, readOnly },
+  { docPath, initialMarkdown, sourceMode, typewriter, showToolbar, imageGen, onOpenImageSettings, onChange, onHeadings, onActiveHeading, hideFrontMatter, readOnly },
   ref
 ) {
   const [source, setSource] = useState(initialMarkdown)
@@ -226,6 +227,10 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
   docPathRef.current = docPath
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  const onActiveHeadingRef = useRef(onActiveHeading)
+  onActiveHeadingRef.current = onActiveHeading
+  const lastActiveHeading = useRef(-1)
+  const scrollLockUntil = useRef(0)
   const changeTimer = useRef<number>(undefined)
   const openLinkRef = useRef<() => void>(() => {})
   // 公式：点击已有公式编辑，或新建（扩展的配置在创建编辑器时就固定了，通过 ref 调用最新的实现）
@@ -313,6 +318,33 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
     }
   }
 
+  const reportActiveHeading = useCallback((index: number) => {
+    if (lastActiveHeading.current === index) return
+    lastActiveHeading.current = index
+    onActiveHeadingRef.current?.(index)
+  }, [])
+
+  const syncActiveHeadingFromScroll = useCallback(
+    (ed: TiptapEditor) => {
+      if (Date.now() < scrollLockUntil.current) return
+      const scroller = ed.view.dom.closest('.editor-scroll') as HTMLElement | null
+      if (!scroller) return
+      const els = ed.view.dom.querySelectorAll<HTMLElement>(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
+      if (!els.length) {
+        reportActiveHeading(-1)
+        return
+      }
+      const topEdge = scroller.getBoundingClientRect().top + 88
+      let active = -1
+      for (let i = 0; i < els.length; i++) {
+        if (els[i].getBoundingClientRect().top <= topEdge) active = i
+        else break
+      }
+      reportActiveHeading(active)
+    },
+    [reportActiveHeading]
+  )
+
   const emitHeadings = useCallback(
     (editor: TiptapEditor) => {
       const list: HeadingInfo[] = []
@@ -320,8 +352,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
         if (node.type.name === 'heading') list.push({ level: node.attrs.level, text: node.textContent })
       })
       onHeadings(list)
+      window.requestAnimationFrame(() => {
+        if (!editor.isDestroyed) syncActiveHeadingFromScroll(editor)
+      })
     },
-    [onHeadings]
+    [onHeadings, syncActiveHeadingFromScroll]
   )
 
   const editor = useEditor({
@@ -700,6 +735,26 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
   useEffect(() => () => window.clearTimeout(changeTimer.current), [])
 
   useEffect(() => {
+    if (!editor || sourceMode) return
+    const scroller = editor.view.dom.closest('.editor-scroll') as HTMLElement | null
+    if (!scroller) return
+    let raf = 0
+    const onScroll = () => {
+      if (raf) return
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        if (!editor.isDestroyed) syncActiveHeadingFromScroll(editor)
+      })
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    onScroll()
+    return () => {
+      scroller.removeEventListener('scroll', onScroll)
+      if (raf) window.cancelAnimationFrame(raf)
+    }
+  }, [editor, sourceMode, syncActiveHeadingFromScroll])
+
+  useEffect(() => {
     if (editor) editor.storage.frontMatter.hidden = !!hideFrontMatter
   }, [editor, hideFrontMatter])
 
@@ -716,7 +771,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
       scrollToHeading(index) {
         if (!editor) return
         const headings = editor.view.dom.querySelectorAll(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
-        headings[index]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        const target = headings[index]
+        if (!target) return
+        scrollLockUntil.current = Date.now() + 600
+        reportActiveHeading(index)
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
       },
       insertImageFromPicker: () => editor && pickImage(editor),
       getSelectionText() {

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import type { HeadingInfo } from './Editor'
+import type { OutlineLevelRange } from '../lib/outline'
+import { OutlinePanel } from './OutlinePanel'
 import { basename, dirname, isInside } from '../lib/assets'
 
 export type SidebarTab = 'files' | 'outline'
@@ -31,6 +33,11 @@ interface Props {
   /** 当前打开的是未命名草稿 */
   isScratch: boolean
   headings: HeadingInfo[]
+  activeHeadingIndex: number
+  outlineLevelRange: OutlineLevelRange
+  onOutlineLevelRangeChange(range: OutlineLevelRange): void
+  collapsedOutlineKeys: ReadonlySet<string>
+  onCollapsedOutlineKeysChange(next: Set<string>): void
   onOpenFolder(): void
   onOpenWorkspace(dir: string): void
   onCloseWorkspace(): void
@@ -254,7 +261,6 @@ export function Sidebar(props: Props) {
       )
     })
 
-  const minLevel = Math.min(...props.headings.map((h) => h.level), 6)
   const otherRecent = props.recentWorkspaces.filter((d) => d !== props.workspace)
   // 从桌面 / 访达等外部打开、不在当前笔记库里的文件
   const outside = !props.isScratch && props.activePath && (!props.workspace || !isInside(props.activePath, props.workspace)) ? props.activePath : null
@@ -378,26 +384,19 @@ export function Sidebar(props: Props) {
         )
         )}
       </div>}
-      {(belowFiles || tab === 'outline') && <section className={`sidebar-outline${belowFiles ? ' below-files' : ''}`} aria-label="当前文档大纲">
-        {belowFiles && <div className="sidebar-outline-head"><span>大纲</span><small title={props.activePath}>{props.activePath ? basename(props.activePath) : '当前文档'}</small></div>}
-        <div className="outline">
-          {props.headings.length ? (
-            props.headings.map((h, i) => (
-              <button
-                key={i}
-                className="outline-item"
-                title={h.text || '（空标题）'}
-                style={{ paddingLeft: 12 + (h.level - minLevel) * 14 }}
-                onClick={() => props.onHeadingClick(i)}
-              >
-                {h.text || '（空标题）'}
-              </button>
-            ))
-          ) : (
-            <div className="sidebar-empty">文档中还没有标题</div>
-          )}
-        </div>
-      </section>}
+      {(belowFiles || tab === 'outline') && (
+        <OutlinePanel
+          headings={props.headings}
+          activeHeadingIndex={props.activeHeadingIndex}
+          belowFiles={belowFiles}
+          activePath={props.activePath}
+          levelRange={props.outlineLevelRange}
+          onLevelRangeChange={props.onOutlineLevelRangeChange}
+          collapsedKeys={props.collapsedOutlineKeys}
+          onCollapsedKeysChange={props.onCollapsedOutlineKeysChange}
+          onHeadingClick={props.onHeadingClick}
+        />
+      )}
 
       <div className="sidebar-foot">
         <button className="icon-btn sm" title="设置" onClick={props.onSettings}>
