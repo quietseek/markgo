@@ -46,6 +46,46 @@ type WechatConfig struct {
 	OnlyFansCanComment bool   `json:"onlyFansCanComment"`
 }
 
+// S3BackupConfig S3 及兼容对象存储（AWS S3 / Cloudflare R2 / MinIO / 阿里云 OSS 等）配置
+type S3BackupConfig struct {
+	Endpoint        string `json:"endpoint"`
+	Region          string `json:"region"`
+	Bucket          string `json:"bucket"`
+	AccessKeyID     string `json:"accessKeyId"`
+	SecretAccessKey string `json:"secretAccessKey"`
+	Prefix          string `json:"prefix"`
+	ForcePathStyle  bool   `json:"forcePathStyle"`
+}
+
+// WebDAVBackupConfig WebDAV（坚果云 / Nextcloud / Alist / NAS 等）配置
+type WebDAVBackupConfig struct {
+	URL        string `json:"url"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	RemotePath string `json:"remotePath"`
+}
+
+// GitHubBackupConfig GitHub 仓库备份配置（通过 GitHub REST / Git Data API 提交）
+type GitHubBackupConfig struct {
+	Repo       string `json:"repo"`       // owner/repo
+	Branch     string `json:"branch"`     // 默认 main
+	Token      string `json:"token"`      // Personal Access Token
+	RemotePath string `json:"remotePath"` // 仓库内子目录（留空则备份到根目录）
+	APIBaseURL string `json:"apiBaseUrl"` // 默认 https://api.github.com
+}
+
+// BackupConfig 笔记自动备份配置
+type BackupConfig struct {
+	Enabled         bool               `json:"enabled"`
+	Provider        string             `json:"provider"`        // "s3" | "webdav" | "github"
+	AutoOnSave      bool               `json:"autoOnSave"`      // 保存笔记后防抖自动备份
+	IntervalMinutes int                `json:"intervalMinutes"` // 定时备份间隔（分钟），0 表示关闭
+	SyncDelete      bool               `json:"syncDelete"`      // 本地删除文件时是否同步删除远端文件
+	S3              S3BackupConfig     `json:"s3"`
+	WebDAV          WebDAVBackupConfig `json:"webdav"`
+	GitHub          GitHubBackupConfig `json:"github"`
+}
+
 // ExportConfig 通过 Pandoc 导出的配置
 type ExportConfig struct {
 	// Pandoc 程序路径，留空时自动查找
@@ -125,6 +165,7 @@ type AppSettings struct {
 	Writing           WritingConfig  `json:"writing"`
 	ImageGen          ImageGenConfig `json:"imageGen"`
 	Export            ExportConfig   `json:"export"`
+	Backup            BackupConfig   `json:"backup"`
 	LastWorkspace     string         `json:"lastWorkspace,omitempty"`
 	LastFile          string         `json:"lastFile,omitempty"`
 }
@@ -237,6 +278,24 @@ func Defaults() AppSettings {
 			MarginLeft:   3.18,
 			MarginRight:  3.18,
 			HTMLEmbed:    true,
+		},
+		Backup: BackupConfig{
+			Enabled:         false,
+			Provider:        "s3",
+			AutoOnSave:      true,
+			IntervalMinutes: 30,
+			SyncDelete:      false,
+			S3: S3BackupConfig{
+				Region:         "us-east-1",
+				Prefix:         "markgo-backup",
+				ForcePathStyle: true,
+			},
+			WebDAV: WebDAVBackupConfig{
+				RemotePath: "MarkGoBackup",
+			},
+			GitHub: GitHubBackupConfig{
+				Branch: "main",
+			},
 		},
 	}
 }

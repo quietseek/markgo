@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, FileCode, FileOutput, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
-import { MAX_RECENT_WORKSPACES, type AppSettings, type FileNode, type WriteProposal, type UpdateCheck } from '@shared/types'
+import { MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -60,7 +60,8 @@ export function App() {
   const [collapsedOutlineByDoc, setCollapsedOutlineByDoc] = useState<Record<string, Set<string>>>({})
   const [sourceMode, setSourceMode] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
-  const [dialog, setDialog] = useState<null | 'settings' | 'settings-publish' | 'settings-ai' | 'settings-image' | 'publish' | 'export' | 'shortcuts' | 'about'>(null)
+  const [dialog, setDialog] = useState<null | 'settings' | 'settings-publish' | 'settings-ai' | 'settings-image' | 'settings-backup' | 'publish' | 'export' | 'shortcuts' | 'about'>(null)
+  const [backupStatus, setBackupStatus] = useState<BackupStatus>({ state: 'idle', uploaded: 0, deleted: 0, skipped: 0 })
   // 打开导出对话框时的文档内容
   /** 打开导出对话框时的文档快照 */
   const [exportDoc, setExportDoc] = useState<{ markdown: string; path: string; isScratch: boolean } | null>(null)
@@ -639,6 +640,10 @@ export function App() {
   // 启动后静默检查，之后每六小时检查；后端在多窗口间共享缓存。
   const autoCheckUpdate = settings?.autoCheckUpdate
   useEffect(() => {
+    api.backup.status().then((s) => s && setBackupStatus(s))
+    return api.backup.onStatus((s) => s && setBackupStatus(s))
+  }, [])
+  useEffect(() => {
     if (!autoCheckUpdate) return
     const run = async () => {
       const r = await checkUpdate(false)
@@ -822,6 +827,9 @@ export function App() {
             onAbout={() => setDialog('about')}
             onUpdate={openUpdate}
             hasUpdate={!!(update.result?.ok && update.result.hasUpdate)}
+            backupEnabled={settings.backup?.enabled}
+            backupStatus={backupStatus}
+            onBackup={() => setDialog('settings-backup')}
           />
         )}
 
@@ -919,10 +927,20 @@ export function App() {
         )}
       </div>
 
-      {(dialog === 'settings' || dialog === 'settings-publish' || dialog === 'settings-ai' || dialog === 'settings-image') && (
+      {(dialog === 'settings' || dialog === 'settings-publish' || dialog === 'settings-ai' || dialog === 'settings-image' || dialog === 'settings-backup') && (
         <SettingsDialog
           settings={settings}
-          initialTab={dialog === 'settings-publish' ? 'publish' : dialog === 'settings-ai' ? 'ai' : dialog === 'settings-image' ? 'image' : 'general'}
+          initialTab={
+            dialog === 'settings-publish'
+              ? 'publish'
+              : dialog === 'settings-ai'
+                ? 'ai'
+                : dialog === 'settings-image'
+                  ? 'image'
+                  : dialog === 'settings-backup'
+                    ? 'backup'
+                    : 'general'
+          }
           onSave={async (patch) => {
             await updateSettings(patch)
             if ('showHiddenFiles' in patch) refreshTree()

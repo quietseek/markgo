@@ -130,3 +130,22 @@ func TestSetNullDeletesAndAgentsDoNotInheritFields(t *testing.T) {
 		t.Fatalf("agents=%+v", next.AI.Agents)
 	}
 }
+
+func TestBackupSecretsEncryptedOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, fakeBox{})
+	_, err := s.Set(raw(t, `{"backup":{"enabled":true,"provider":"github","s3":{"secretAccessKey":"s3sec"},"webdav":{"password":"davpw"},"github":{"token":"ghtok"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	for _, plain := range []string{`"s3sec"`, `"davpw"`, `"ghtok"`} {
+		if strings.Contains(string(disk), plain) {
+			t.Fatalf("backup secret %s stored in plain text: %s", plain, disk)
+		}
+	}
+	reloaded := New(dir, fakeBox{}).Get()
+	if reloaded.Backup.S3.SecretAccessKey != "s3sec" || reloaded.Backup.WebDAV.Password != "davpw" || reloaded.Backup.GitHub.Token != "ghtok" {
+		t.Fatalf("reloaded backup secrets=%+v", reloaded.Backup)
+	}
+}

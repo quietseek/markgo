@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/quietseek/markgo/internal/acp"
+	"github.com/quietseek/markgo/internal/backup"
 	"github.com/quietseek/markgo/internal/files"
 	"github.com/quietseek/markgo/internal/history"
 	"github.com/quietseek/markgo/internal/imagegen"
@@ -33,6 +34,8 @@ type Bridge struct {
 	historyOnce sync.Once
 	history     *history.Store
 	historyErr  error
+	backupOnce  sync.Once
+	backup      *backup.Manager
 	chatMu      sync.Mutex
 	app         *application.App
 	window      *application.WebviewWindow
@@ -303,6 +306,9 @@ func (b *Bridge) shutdown() {
 	if b.history != nil {
 		b.history.Close()
 	}
+	if b.owner.backup != nil {
+		b.owner.backup.Stop()
+	}
 }
 
 // ---------- 打开文件 ----------
@@ -395,6 +401,11 @@ func (b *Bridge) SetSettings(ctx context.Context, patch map[string]json.RawMessa
 	if trayChanged || recentChanged {
 		b.owner.refreshTrayMenu()
 	}
+	_, backupChanged := patch["backup"]
+	_, workspaceChanged := patch["lastWorkspace"]
+	if backupChanged || workspaceChanged {
+		b.backupManager().Reconfigure()
+	}
 	if nextNative := nativeControlsFor(&next); nextNative != nativeControlsFor(&prev) && nextNative != b.nativeControls {
 		b.promptRelaunch()
 	}
@@ -465,11 +476,16 @@ func (b *Bridge) WriteFile(p, content string) error {
 		return err
 	}
 	b.indexDocument(p, content)
+	b.backupManager().NotifyChange(p)
 	return nil
 }
 
 func (b *Bridge) CreateEntry(dir, name, kind string) (string, error) {
-	return files.CreateEntry(dir, name, kind)
+	created, err := files.CreateEntry(dir, name, kind)
+	if err == nil && kind == "file" {
+		b.backupManager().NotifyChange(created)
+	}
+	return created, err
 }
 
 func (b *Bridge) RenameEntry(p, name string) (string, error) {
@@ -485,6 +501,7 @@ func (b *Bridge) RenameEntry(p, name string) (string, error) {
 		return "", errors.Join(err, os.Rename(next, p))
 	}
 	b.moveDocumentClaims(p, next)
+	b.backupManager().NotifyChange(next)
 	return next, nil
 }
 
@@ -501,6 +518,7 @@ func (b *Bridge) MoveEntry(p, destDir string) (string, error) {
 		return "", errors.Join(err, os.Rename(next, p))
 	}
 	b.moveDocumentClaims(p, next)
+	b.backupManager().NotifyChange(next)
 	return next, nil
 }
 
@@ -512,7 +530,9 @@ func (b *Bridge) RemoveEntry(p string) error {
 	if err = platform.MoveToTrash(p); err != nil {
 		return err
 	}
-	return s.RemoveDocuments(p)
+	err = s.RemoveDocuments(p)
+	b.backupManager().NotifyChange(p)
+	return err
 }
 
 func (b *Bridge) Reveal(p string) error { return b.app.Env.OpenFileManager(p, true) }
@@ -573,6 +593,7 @@ func (b *Bridge) SaveAs(ctx context.Context, content, suggestedName string) (str
 		}
 	}
 	b.indexDocument(p, content)
+	b.backupManager().NotifyChange(p)
 	return p, nil
 }
 

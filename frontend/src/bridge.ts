@@ -1,7 +1,7 @@
 // window.markgo 的 Wails 实现：方法调用 Go 端 Bridge 服务（bridge.go），事件经 Wails 事件系统推送。
 // 前端其余代码只依赖 MarkGoApi 接口（shared/types.ts），与底层运行时无关。
 import { Call, Events } from '@wailsio/runtime'
-import type { AgentEvent, MarkGoApi, UpdateProgress } from '@shared/types'
+import type { AgentEvent, BackupStatus, MarkGoApi, UpdateProgress } from '@shared/types'
 
 const call = <T = unknown>(method: string, ...args: unknown[]): Promise<T> => Call.ByName(`main.Bridge.${method}`, ...args) as Promise<T>
 
@@ -186,6 +186,12 @@ export async function installBridge(): Promise<void> {
     wechat: {
       testConnection: () => call('WechatTest'),
       publishDraft: (input) => call('WechatPublish', input)
+    },
+    backup: {
+      status: () => call('BackupStatus'),
+      test: () => call('BackupTest'),
+      run: () => call('BackupNow'),
+      onStatus: (cb) => on<BackupStatus>('backup:status', cb)
     },
     clipboard: { writeHtml, writeImage },
     shell: {

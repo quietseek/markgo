@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Blocks, ChevronDown, FileOutput, FileText, FolderOpen, FolderPlus, Image, Moon, PenLine, Plus, Send, Settings2, Sun, Trash2 } from 'lucide-react'
+import { Blocks, ChevronDown, CloudUpload, FileOutput, FileText, FolderOpen, FolderPlus, Image, Moon, PenLine, Plus, Send, Settings2, Sun, Trash2 } from 'lucide-react'
 import { AGENT_PRESETS, IMAGE_GEN_PROVIDERS, TRAY_MENU_ITEMS, WRITING_LENGTHS, WRITING_STYLE_PRESETS, type AgentProfile, type AppSettings, type TyporaThemeImport, type TyporaThemeInfo } from '@shared/types'
 import { Modal } from './Modal'
 import { toast } from '../lib/toast'
@@ -7,6 +7,7 @@ import { confirmDialog } from '../lib/confirm'
 import { EDITOR_WIDTHS } from './EditorWidthSwitch'
 import { useAgentState } from '../lib/agent-store'
 import { ExportSettings } from './ExportDialog'
+import { BackupSettings } from './BackupSettings'
 import { ComboBox, Select, type SelectOption } from './Select'
 import { TypographySettings } from './TypographySettings'
 
@@ -19,13 +20,15 @@ interface Props {
   onClose(): void
 }
 
-type Tab = 'general' | 'editor' | 'export' | 'image' | 'writing' | 'ai' | 'publish'
+export type SettingsTab = 'general' | 'editor' | 'export' | 'image' | 'backup' | 'writing' | 'ai' | 'publish'
+type Tab = SettingsTab
 
 const TABS: { key: Tab; label: string; Icon: typeof Settings2 }[] = [
   { key: 'general', label: '通用设置', Icon: Settings2 },
   { key: 'editor', label: '编辑器', Icon: FileText },
   { key: 'export', label: '导出配置', Icon: FileOutput },
   { key: 'image', label: '图片处理', Icon: Image },
+  { key: 'backup', label: '自动备份', Icon: CloudUpload },
   { key: 'writing', label: '写作偏好', Icon: PenLine },
   { key: 'ai', label: 'ACP 集成', Icon: Blocks },
   { key: 'publish', label: '发布渠道', Icon: Send }
@@ -318,6 +321,15 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
               </Group>
               <ImageGenSettings gen={draft.imageGen} onChange={setGen} />
             </>
+          )}
+
+          {tab === 'backup' && (
+            <BackupSettings
+              backup={draft.backup}
+              workspace={draft.lastWorkspace}
+              onChange={(patch) => setDraft((d) => ({ ...d, backup: { ...d.backup, ...patch } }))}
+              flush={flush}
+            />
           )}
 
           {tab === 'writing' && <WritingSettings writing={draft.writing} onChange={(patch) => set({ writing: { ...draft.writing, ...patch } })} />}

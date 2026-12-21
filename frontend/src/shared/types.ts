@@ -90,6 +90,7 @@ export interface AppSettings {
   writing: WritingConfig
   imageGen: ImageGenConfig
   export: ExportConfig
+  backup: BackupConfig
   lastWorkspace?: string
   lastFile?: string
 }
@@ -252,6 +253,68 @@ export interface WechatConfig {
   onlyFansCanComment: boolean
 }
 
+export type BackupProvider = 's3' | 'webdav' | 'github'
+
+export interface S3BackupConfig {
+  endpoint: string
+  region: string
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+  prefix: string
+  forcePathStyle: boolean
+}
+
+export interface WebDAVBackupConfig {
+  url: string
+  username: string
+  password: string
+  remotePath: string
+}
+
+export interface GitHubBackupConfig {
+  repo: string
+  branch: string
+  token: string
+  remotePath: string
+  apiBaseUrl: string
+}
+
+export interface BackupConfig {
+  enabled: boolean
+  provider: BackupProvider
+  autoOnSave: boolean
+  intervalMinutes: number
+  syncDelete: boolean
+  s3: S3BackupConfig
+  webdav: WebDAVBackupConfig
+  github: GitHubBackupConfig
+}
+
+export interface BackupStatus {
+  state: 'idle' | 'running' | 'success' | 'error'
+  provider?: string
+  workspace?: string
+  lastBackupAt?: string
+  lastError?: string
+  uploaded: number
+  deleted: number
+  skipped: number
+}
+
+export interface BackupRunResult {
+  ok: boolean
+  uploaded: number
+  deleted: number
+  skipped: number
+  error?: string
+}
+
+export interface BackupTestResult {
+  ok: boolean
+  error?: string
+}
+
 export const defaultSettings: AppSettings = {
   imageUploadMode: 'picgo',
   typewriter: false,
@@ -335,6 +398,35 @@ export const defaultSettings: AppSettings = {
     htmlCss: '',
     htmlEmbed: true,
     epubCover: ''
+  },
+  backup: {
+    enabled: false,
+    provider: 's3',
+    autoOnSave: true,
+    intervalMinutes: 30,
+    syncDelete: false,
+    s3: {
+      endpoint: '',
+      region: 'us-east-1',
+      bucket: '',
+      accessKeyId: '',
+      secretAccessKey: '',
+      prefix: 'markgo-backup',
+      forcePathStyle: true
+    },
+    webdav: {
+      url: '',
+      username: '',
+      password: '',
+      remotePath: 'MarkGoBackup'
+    },
+    github: {
+      repo: '',
+      branch: 'main',
+      token: '',
+      remotePath: '',
+      apiBaseUrl: ''
+    }
   }
 }
 
@@ -642,6 +734,12 @@ export interface MarkGoApi {
   wechat: {
     testConnection(): Promise<{ ok: boolean; error?: string }>
     publishDraft(input: WechatDraftInput): Promise<WechatDraftResult>
+  }
+  backup: {
+    status(): Promise<BackupStatus>
+    test(): Promise<BackupTestResult>
+    run(): Promise<BackupRunResult>
+    onStatus(cb: (status: BackupStatus) => void): () => void
   }
   clipboard: {
     writeHtml(html: string, text: string): Promise<void>

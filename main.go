@@ -77,6 +77,7 @@ func main() {
 		if !isMac {
 			b.ensureTray()
 		}
+		b.backupManager()
 		if p := noteFromArgs(os.Args[1:], ""); p != "" {
 			b.openPath(p)
 		}

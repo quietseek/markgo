@@ -9,7 +9,7 @@ import (
 )
 
 // 嵌套对象：读取与更新时按字段合并，而不是整体替换
-var nestedKeys = []string{"wechat", "ai", "writing", "imageGen", "export"}
+var nestedKeys = []string{"wechat", "ai", "writing", "imageGen", "export", "backup"}
 
 type Store struct {
 	mu      sync.Mutex
@@ -56,6 +56,9 @@ func (s *Store) load() *AppSettings {
 	}
 	cfg.Wechat.AppSecret = s.secrets.Open(cfg.Wechat.AppSecret)
 	cfg.ImageGen.APIKey = s.secrets.Open(cfg.ImageGen.APIKey)
+	cfg.Backup.S3.SecretAccessKey = s.secrets.Open(cfg.Backup.S3.SecretAccessKey)
+	cfg.Backup.WebDAV.Password = s.secrets.Open(cfg.Backup.WebDAV.Password)
+	cfg.Backup.GitHub.Token = s.secrets.Open(cfg.Backup.GitHub.Token)
 	s.migrate(&cfg, stored)
 	s.cache = &cfg
 	return s.cache
@@ -138,6 +141,9 @@ func (s *Store) Set(patch map[string]json.RawMessage) (AppSettings, error) {
 	onDisk := clone(&next)
 	onDisk.Wechat.AppSecret = s.secrets.Seal(next.Wechat.AppSecret)
 	onDisk.ImageGen.APIKey = s.secrets.Seal(next.ImageGen.APIKey)
+	onDisk.Backup.S3.SecretAccessKey = s.secrets.Seal(next.Backup.S3.SecretAccessKey)
+	onDisk.Backup.WebDAV.Password = s.secrets.Seal(next.Backup.WebDAV.Password)
+	onDisk.Backup.GitHub.Token = s.secrets.Seal(next.Backup.GitHub.Token)
 	data, _ := json.MarshalIndent(onDisk, "", "  ")
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return clone(&next), err
@@ -172,20 +178,33 @@ func mergeJSON(base, patch map[string]json.RawMessage) map[string]json.RawMessag
 			continue
 		}
 		if slices.Contains(nestedKeys, k) {
-			var b, p map[string]json.RawMessage
-			if json.Unmarshal(out[k], &b) == nil && json.Unmarshal(v, &p) == nil && p != nil {
-				if b == nil {
-					b = map[string]json.RawMessage{}
-				}
-				for pk, pv := range p {
-					b[pk] = pv
-				}
-				v, _ = json.Marshal(b)
-			}
+			v = mergeNestedObject(out[k], v)
 		}
 		out[k] = v
 	}
 	return out
+}
+
+func mergeNestedObject(baseRaw, patchRaw json.RawMessage) json.RawMessage {
+	var b, p map[string]json.RawMessage
+	if json.Unmarshal(baseRaw, &b) != nil || json.Unmarshal(patchRaw, &p) != nil || p == nil {
+		return patchRaw
+	}
+	if b == nil {
+		b = map[string]json.RawMessage{}
+	}
+	for pk, pv := range p {
+		if existing, ok := b[pk]; ok {
+			b[pk] = mergeNestedObject(existing, pv)
+		} else {
+			b[pk] = pv
+		}
+	}
+	merged, err := json.Marshal(b)
+	if err != nil {
+		return patchRaw
+	}
+	return merged
 }
 
 func clone(cfg *AppSettings) AppSettings {

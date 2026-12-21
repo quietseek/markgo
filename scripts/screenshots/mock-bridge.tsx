@@ -74,6 +74,9 @@ const api: MarkGoApi = {
   export: stub(),
   image: stub<MarkGoApi['image']>({ pathForFile: () => '' }),
   wechat: stub(),
+  backup: stub<MarkGoApi['backup']>({
+    status: async () => ({ state: 'idle', uploaded: 0, deleted: 0, skipped: 0 })
+  }),
   clipboard: stub(),
   shell: stub(),
   ai: stub<MarkGoApi['ai']>({ respondPermission: noop, resolveWrite: noop, setActiveDoc: noop, markSaved: noop }),

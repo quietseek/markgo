@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   ChevronDown,
   ChevronRight,
+  Cloud,
+  CloudOff,
+  CloudUpload,
   FilePlus2,
   FileText,
   Folder,
@@ -15,7 +18,7 @@ import {
   RefreshCw,
   Settings
 } from 'lucide-react'
-import type { FileNode } from '@shared/types'
+import type { BackupStatus, FileNode } from '@shared/types'
 import type { HeadingInfo } from './Editor'
 import type { OutlineLevelRange } from '../lib/outline'
 import { OutlinePanel } from './OutlinePanel'
@@ -63,6 +66,9 @@ interface Props {
   onUpdate(): void
   /** 检测到新版本时在更新按钮上显示提示点 */
   hasUpdate: boolean
+  backupEnabled?: boolean
+  backupStatus?: BackupStatus
+  onBackup?(): void
 }
 
 type Menu = { x: number; y: number; node: FileNode | null }
@@ -409,6 +415,30 @@ export function Sidebar(props: Props) {
           <Info size={15} />
         </button>
         <span className="grow" />
+        {props.backupEnabled && props.onBackup && (
+          <button
+            className={`icon-btn sm has-dot${props.backupStatus?.state === 'running' ? ' on' : ''}`}
+            title={
+              props.backupStatus?.state === 'running'
+                ? '正在自动备份…'
+                : props.backupStatus?.state === 'error'
+                  ? `备份失败：${props.backupStatus.lastError || '未知错误'}（点击查看设置）`
+                  : props.backupStatus?.lastBackupAt
+                    ? `上次备份：${new Date(props.backupStatus.lastBackupAt).toLocaleString('zh-CN', { hour12: false })}（点击查看设置）`
+                    : '自动备份已启用（点击查看设置）'
+            }
+            onClick={props.onBackup}
+          >
+            {props.backupStatus?.state === 'running' ? (
+              <CloudUpload size={15} />
+            ) : props.backupStatus?.state === 'error' ? (
+              <CloudOff size={15} />
+            ) : (
+              <Cloud size={15} />
+            )}
+            {props.backupStatus?.state === 'error' && <span className="tab-dot" />}
+          </button>
+        )}
         <button
           className={`icon-btn sm has-dot${props.hasUpdate ? ' on' : ''}`}
           title={props.hasUpdate ? '发现新版本' : '检查更新'}
