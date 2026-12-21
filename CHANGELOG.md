@@ -4,6 +4,27 @@
 
 介绍页顶部的「新版本」提示取自版本小节里的 `<!-- 亮点：... -->`（在 GitHub Release 中不显示），没有写就截取第一条说明的开头。
 
+## v0.7.6
+
+<!-- 亮点：笔记库支持向 S3、WebDAV、GitHub 自动增量备份 -->
+
+### 新增功能
+
+- 支持将当前笔记库自动增量备份到 **S3 兼容存储**（AWS S3 / Cloudflare R2 / MinIO / 阿里云 OSS 等）、**WebDAV**（坚果云 / Nextcloud / Alist / NAS 等）与 **GitHub** 仓库：
+  - 基于文件 SHA-256 哈希做增量同步，仅上传新增或修改的笔记及图片资源，自动跳过 `.git`、`node_modules` 及隐藏文件；GitHub 方式会将每次增量变动合并为单个原子提交。
+  - 支持保存/重命名/移动后 10 秒防抖自动备份、后台定时备份（5 分钟～3 小时可选）、手动立即备份与一键连接测试，默认关闭远端同步删除以防误删。
+  - S3 Secret Access Key、WebDAV 密码与 GitHub Access Token 均通过系统钥匙串加密保存；启用自动备份后侧边栏左下角实时显示同步状态。
+
+### 下载地址
+
+| 系统 | 安装包 |
+| --- | --- |
+| macOS（Apple 芯片与 Intel 通用） | [MarkGo-0.7.6-mac-universal.dmg](https://github.com/quietseek/markgo/releases/download/v0.7.6/MarkGo-0.7.6-mac-universal.dmg) |
+| Windows 10 / 11 | [MarkGo-0.7.6-win-x64-setup.exe](https://github.com/quietseek/markgo/releases/download/v0.7.6/MarkGo-0.7.6-win-x64-setup.exe) |
+| Linux（Debian / Ubuntu） | [MarkGo-0.7.6-linux-amd64.deb](https://github.com/quietseek/markgo/releases/download/v0.7.6/MarkGo-0.7.6-linux-amd64.deb) |
+
+> Windows 需要 WebView2 运行时（系统通常已自带，安装程序会自动补装）；Linux 需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+ / Debian 13+）。
+
 ## v0.7.5
 
 <!-- 亮点：大纲支持逐级折叠、按层级过滤、全部折叠/展开与定位当前标题 -->
