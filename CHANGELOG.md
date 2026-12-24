@@ -4,6 +4,28 @@
 
 介绍页顶部的「新版本」提示取自版本小节里的 `<!-- 亮点：... -->`（在 GitHub Release 中不显示），没有写就截取第一条说明的开头。
 
+## v0.7.7
+
+<!-- 亮点：Markdown 图片支持双击、右键或悬停工具栏浮层放大查看，支持滚轮缩放与拖拽平移 -->
+
+### 新增功能
+
+- 图片支持浮层放大查看（[#11](https://github.com/quietseek/markgo/issues/11)）：
+  - 支持通过双击图片、右键菜单「放大查看」或悬停工具栏放大按钮将图片从文档中浮层弹出，悬停图片时指针提示可放大。
+  - 浮层查看器支持以鼠标指针为锚点的滚轮/触控板缩放（`20%`–`800%`）、放大后左键拖拽平移、双击图片快速切换放大/还原，以及 `1:1` 原始尺寸、顺时针旋转 90°、还原视图与文档内多图切换（`←` / `→`）。
+  - 支持键盘快捷操作（`Esc` 关闭、`+`/`-` 缩放、`0` 还原、`1` 原始尺寸、`R` 旋转），并在左上角显示图片说明与原始分辨率。
+  - 新增图片右键菜单，集成放大查看、上传图床/存到本地、替换、AI 改图、编辑说明、复制地址、在文件夹中显示与删除等常用操作。
+
+### 下载地址
+
+| 系统 | 安装包 |
+| --- | --- |
+| macOS（Apple 芯片与 Intel 通用） | [MarkGo-0.7.7-mac-universal.dmg](https://github.com/quietseek/markgo/releases/download/v0.7.7/MarkGo-0.7.7-mac-universal.dmg) |
+| Windows 10 / 11 | [MarkGo-0.7.7-win-x64-setup.exe](https://github.com/quietseek/markgo/releases/download/v0.7.7/MarkGo-0.7.7-win-x64-setup.exe) |
+| Linux（Debian / Ubuntu） | [MarkGo-0.7.7-linux-amd64.deb](https://github.com/quietseek/markgo/releases/download/v0.7.7/MarkGo-0.7.7-linux-amd64.deb) |
+
+> Windows 需要 WebView2 运行时（系统通常已自带，安装程序会自动补装）；Linux 需要 GTK 4 与 WebKitGTK 6.0（Ubuntu 24.04+ / Debian 13+）。
+
 ## v0.7.6
 
 <!-- 亮点：笔记库支持向 S3、WebDAV、GitHub 自动增量备份 -->

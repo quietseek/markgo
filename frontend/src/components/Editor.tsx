@@ -61,7 +61,9 @@ import { HtmlBlockView } from './HtmlBlockView'
 import { HtmlView } from './HtmlView'
 import { EditorToolbar } from './EditorToolbar'
 import { ImageView } from './ImageView'
+import { ImageLightbox } from './ImageLightbox'
 import { ImageGenDialog } from './ImageGenDialog'
+import type { PreviewImageItem } from '../lib/image-viewer'
 import { MermaidGenDialog } from './MermaidGenDialog'
 import type { AppSettings } from '@shared/types'
 import { MathPopover, type MathTarget } from './MathPopover'
@@ -104,7 +106,12 @@ const HtmlInlineNode = HtmlInline.extend({
 })
 
 /** 显示时把本地路径映射到 /mg-asset/，序列化 markdown 时仍保留原始 src */
-const LocalImage = Image.extend<ImageOptions & { onEditImage?: (pos: number) => void }>({
+const LocalImage = Image.extend<
+  ImageOptions & {
+    onEditImage?: (pos: number) => void
+    onPreviewImage?: (info: { pos?: number; src: string; alt: string; title: string }) => void
+  }
+>({
   renderHTML({ HTMLAttributes }) {
     return ['img', mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, { src: resolveDisplaySrc(HTMLAttributes.src) })]
   },
@@ -272,9 +279,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
 
   // AI 生图：记下打开时的插入位置，选中的文字作为初始描述
   const [genImage, setGenImage] = useState<{ prompt: string; pos: number; src?: string; docPath?: string; invalid?: boolean } | null>(null)
+  const [previewImage, setPreviewImage] = useState<{ images: PreviewImageItem[]; index: number } | null>(null)
   const genImageRef = useRef(genImage)
   genImageRef.current = genImage
   const editImageRef = useRef<(pos: number) => void>(() => {})
+  const previewImageRef = useRef<(info: { pos?: number; src: string; alt: string; title: string }) => void>(() => {})
   const openImageGen = useCallback((editor: TiptapEditor) => {
     if (!editor.isEditable) return
     const { from, to, empty } = editor.state.selection
@@ -374,7 +383,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
       FrontMatterBlock,
       HtmlBlockNode.configure({ lowlight }),
       HtmlInlineNode,
-      LocalImage.configure({ allowBase64: true, onEditImage: (pos) => editImageRef.current(pos) }),
+      LocalImage.configure({
+        allowBase64: true,
+        onEditImage: (pos) => editImageRef.current(pos),
+        onPreviewImage: (info) => previewImageRef.current(info)
+      }),
       Highlight,
       Subscript,
       Superscript,
@@ -524,6 +537,39 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
     if (!ed?.isEditable || readOnly) return
     const node = ed.state.doc.nodeAt(pos)
     if (node?.type.name === 'image') setGenImage({ prompt: '', pos, src: node.attrs.src, docPath: docPathRef.current })
+  }
+  previewImageRef.current = (info) => {
+    const ed = editorRef.current
+    const images: PreviewImageItem[] = []
+    let index = -1
+    if (ed && !ed.isDestroyed) {
+      ed.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'image' && node.attrs.src) {
+          const src = node.attrs.src as string
+          if (info.pos !== undefined && pos === info.pos) index = images.length
+          images.push({
+            pos,
+            src,
+            displaySrc: resolveDisplaySrc(src),
+            alt: (node.attrs.alt as string) || '',
+            title: (node.attrs.title as string) || ''
+          })
+        }
+      })
+    }
+    if (!images.length) {
+      images.push({
+        pos: info.pos,
+        src: info.src,
+        displaySrc: resolveDisplaySrc(info.src),
+        alt: info.alt,
+        title: info.title
+      })
+      index = 0
+    } else if (index < 0) {
+      index = Math.max(0, images.findIndex((item) => item.src === info.src))
+    }
+    setPreviewImage({ images, index })
   }
   useEffect(() => {
     if (!editor) return
@@ -836,8 +882,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
     const { empty, $from } = state.selection
     return ed.isEditable && !readOnly && view.hasFocus() && empty && $from.depth === 1 &&
       $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0 &&
-      !aiReq && !math && !mermaidGen && !genImage && !find
-  }, [readOnly, aiReq, math, mermaidGen, genImage, find])
+      !aiReq && !math && !mermaidGen && !genImage && !previewImage && !find
+  }, [readOnly, aiReq, math, mermaidGen, genImage, previewImage, find])
 
   if (sourceMode) {
     return (
@@ -1040,6 +1086,13 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
             onOpenImageSettings()
           }}
           onClose={() => setGenImage(null)}
+        />
+      )}
+      {previewImage && (
+        <ImageLightbox
+          images={previewImage.images}
+          initialIndex={previewImage.index}
+          onClose={() => setPreviewImage(null)}
         />
       )}
       {editor && aiReq && <InlineAiCard key={`${aiReq.from}-${aiReq.to}-${aiReq.action?.key}`} editor={editor} request={aiReq} onClose={() => setAiReq(null)} />}
