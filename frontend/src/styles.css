@@ -128,6 +128,35 @@ textarea {
 .app.ctl-custom .titlebar {
   padding-right: 0;
 }
+.app.web .titlebar {
+  display: none;
+}
+.web-tabs-bar {
+  display: flex;
+  flex: 0 0 40px;
+  height: 40px;
+  align-items: center;
+  padding-left: 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.web-tabs-bar .document-tabs {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-bottom: none;
+}
+.web-sidebar-btn {
+  flex-shrink: 0;
+}
+.web-sidebar-float {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 20;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
 
 /* 自绘窗口按钮 */
 .win-traffic {
@@ -245,6 +274,8 @@ textarea {
 .icon-btn {
   width: 30px;
   height: 30px;
+  padding: 0;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -365,10 +396,11 @@ textarea {
 }
 .sidebar-tabs {
   display: flex;
+  align-items: center;
   gap: 4px;
-  padding: 10px 12px 6px;
+  padding: 10px 10px 6px 12px;
 }
-.sidebar-tabs button {
+.sidebar-tabs button:not(.icon-btn) {
   border: 0;
   background: transparent;
   padding: 4px 10px;
@@ -377,7 +409,7 @@ textarea {
   font-weight: 600;
   color: var(--text-muted);
 }
-.sidebar-tabs button.active {
+.sidebar-tabs button:not(.icon-btn).active {
   color: var(--text-strong);
   background: var(--surface-active);
 }
@@ -932,6 +964,7 @@ textarea {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
   background: var(--bg);
   --paper: 760px;
   --paper-pad: 48px;

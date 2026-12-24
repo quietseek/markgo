@@ -10,3 +10,5 @@ build/linux/*.desktop
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 .DS_Store
 *.log
+/data/
+/notes/

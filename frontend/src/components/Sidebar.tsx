@@ -15,10 +15,12 @@ import {
   Keyboard,
   List,
   ListTree,
+  LogOut,
+  PanelLeft,
   RefreshCw,
   Settings
 } from 'lucide-react'
-import type { BackupStatus, FileNode } from '@shared/types'
+import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode } from '@shared/types'
 import type { HeadingInfo } from './Editor'
 import type { OutlineLevelRange } from '../lib/outline'
 import { OutlinePanel } from './OutlinePanel'
@@ -69,6 +71,7 @@ interface Props {
   backupEnabled?: boolean
   backupStatus?: BackupStatus
   onBackup?(): void
+  onToggleSidebar?(): void
 }
 
 type Menu = { x: number; y: number; node: FileNode | null }
@@ -88,6 +91,8 @@ const collator = new Intl.Collator('zh-CN', { numeric: true })
 const displayName = (node: FileNode) => (node.type === 'file' ? node.name.replace(/\.(md|markdown)$/i, '') : node.name)
 
 export function Sidebar(props: Props) {
+  const caps = window.markgo.capabilities ?? DESKTOP_CAPABILITIES
+  const isWeb = caps.runtime === 'web'
   const tab = props.tab
   const belowFiles = props.outlinePosition === 'below-files'
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -314,6 +319,16 @@ export function Sidebar(props: Props) {
               {label}
             </button>
           ))}
+        {props.onToggleSidebar && (
+          <button
+            className="icon-btn"
+            style={{ marginLeft: 'auto' }}
+            title="收起侧边栏 ⌘\"
+            onClick={props.onToggleSidebar}
+          >
+            <PanelLeft size={16} />
+          </button>
+        )}
       </div>
 
       {(belowFiles || tab === 'files') && <div className="sidebar-files">
@@ -321,19 +336,25 @@ export function Sidebar(props: Props) {
         props.workspace ? (
           <>
             <div className="sidebar-head">
-              <button
-                className="workspace-name"
-                title={`${props.workspace}\n点击切换文件夹`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  const r = e.currentTarget.getBoundingClientRect()
-                  setMenu(null)
-                  setWsMenu(wsMenu ? null : { x: r.left, y: r.bottom + 4 })
-                }}
-              >
-                <span>{basename(props.workspace)}</span>
-                <ChevronDown size={12} />
-              </button>
+              {isWeb ? (
+                <span className="workspace-name" style={{ cursor: 'default' }} title={props.workspace}>
+                  <span>{basename(props.workspace)}</span>
+                </span>
+              ) : (
+                <button
+                  className="workspace-name"
+                  title={`${props.workspace}\n点击切换文件夹`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setMenu(null)
+                    setWsMenu(wsMenu ? null : { x: r.left, y: r.bottom + 4 })
+                  }}
+                >
+                  <span>{basename(props.workspace)}</span>
+                  <ChevronDown size={12} />
+                </button>
+              )}
               <button className="icon-btn sm" title="新建笔记" onClick={() => props.onCreate(props.workspace!, 'file')}>
                 <FilePlus2 size={15} />
               </button>
@@ -415,7 +436,7 @@ export function Sidebar(props: Props) {
           <Info size={15} />
         </button>
         <span className="grow" />
-        {props.backupEnabled && props.onBackup && (
+        {!isWeb && props.backupEnabled && props.onBackup && (
           <button
             className={`icon-btn sm has-dot${props.backupStatus?.state === 'running' ? ' on' : ''}`}
             title={
@@ -439,14 +460,25 @@ export function Sidebar(props: Props) {
             {props.backupStatus?.state === 'error' && <span className="tab-dot" />}
           </button>
         )}
-        <button
-          className={`icon-btn sm has-dot${props.hasUpdate ? ' on' : ''}`}
-          title={props.hasUpdate ? '发现新版本' : '检查更新'}
-          onClick={props.onUpdate}
-        >
-          <CircleArrowUp size={15} />
-          {props.hasUpdate && <span className="tab-dot" />}
-        </button>
+        {caps.autoUpdate && (
+          <button
+            className={`icon-btn sm has-dot${props.hasUpdate ? ' on' : ''}`}
+            title={props.hasUpdate ? '发现新版本' : '检查更新'}
+            onClick={props.onUpdate}
+          >
+            <CircleArrowUp size={15} />
+            {props.hasUpdate && <span className="tab-dot" />}
+          </button>
+        )}
+        {window.markgo.auth?.authEnabled && (
+          <button
+            className="icon-btn sm"
+            title={`当前用户：${window.markgo.auth.displayName || window.markgo.auth.user}（点击退出登录）`}
+            onClick={() => void window.markgo.auth?.logout()}
+          >
+            <LogOut size={15} />
+          </button>
+        )}
       </div>
 
       {wsMenu && (
@@ -499,7 +531,7 @@ export function Sidebar(props: Props) {
           )}
           {menu.node?.type === 'file' && (
             <>
-              <button onClick={() => props.onOpenInNewWindow(menu.node!.path)}>在新窗口打开</button>
+              {caps.multiWindow && <button onClick={() => props.onOpenInNewWindow(menu.node!.path)}>在新窗口打开</button>}
               <button onClick={() => props.onExport(menu.node!.path)}>导出…</button>
               <div className="menu-sep" />
             </>
@@ -507,7 +539,7 @@ export function Sidebar(props: Props) {
           {menu.node && (
             <>
               <button onClick={() => setRenaming(menu.node!.path)}>重命名</button>
-              <button onClick={() => props.onReveal(menu.node!.path)}>在文件管理器中显示</button>
+              {caps.revealInFileManager && <button onClick={() => props.onReveal(menu.node!.path)}>在文件管理器中显示</button>}
               <div className="menu-sep" />
               <button className="danger" onClick={() => props.onDelete(menu.node!.path)}>
                 移到废纸篓

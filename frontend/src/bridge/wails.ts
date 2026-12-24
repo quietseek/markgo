@@ -1,7 +1,8 @@
 // window.markgo 的 Wails 实现：方法调用 Go 端 Bridge 服务（bridge.go），事件经 Wails 事件系统推送。
 // 前端其余代码只依赖 MarkGoApi 接口（shared/types.ts），与底层运行时无关。
 import { Call, Events } from '@wailsio/runtime'
-import type { AgentEvent, BackupStatus, MarkGoApi, UpdateProgress } from '@shared/types'
+import { DESKTOP_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type UpdateProgress } from '@shared/types'
+import { DESKTOP_SHORTCUTS, toBase64, writeHtml, writeImage } from './shared'
 
 const call = <T = unknown>(method: string, ...args: unknown[]): Promise<T> => Call.ByName(`main.Bridge.${method}`, ...args) as Promise<T>
 
@@ -12,74 +13,6 @@ function on<T>(name: string, cb: (data: T) => void): () => void {
   return Events.On(name, (ev: { data: T }) => cb(ev.data))
 }
 
-function toBase64(data: ArrayBuffer): string {
-  const bytes = new Uint8Array(data)
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
-
-/** 富文本复制：优先异步剪贴板接口，不支持时退回选区复制 */
-async function writeHtml(html: string, text: string) {
-  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': new Blob([html], { type: 'text/html' }),
-          'text/plain': new Blob([text], { type: 'text/plain' })
-        })
-      ])
-      return
-    } catch {
-      // 继续尝试选区复制
-    }
-  }
-  const holder = document.createElement('div')
-  holder.contentEditable = 'true'
-  holder.style.cssText = 'position:fixed;left:-99999px;top:0;opacity:0'
-  holder.innerHTML = html
-  document.body.appendChild(holder)
-  const selection = window.getSelection()
-  const saved = selection && selection.rangeCount ? selection.getRangeAt(0) : null
-  const range = document.createRange()
-  range.selectNodeContents(holder)
-  selection?.removeAllRanges()
-  selection?.addRange(range)
-  const ok = document.execCommand('copy')
-  selection?.removeAllRanges()
-  if (saved) selection?.addRange(saved)
-  holder.remove()
-  if (!ok) throw new Error('无法写入剪贴板')
-}
-
-async function writeImage(dataUrl: string) {
-  const blob = await (await fetch(dataUrl)).blob()
-  await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })])
-}
-
-/**
- * Windows / Linux 使用无边框窗口，没有菜单栏：在这里把快捷键映射为菜单动作（macOS 由原生菜单处理，见 menu.go）
- * key 为 KeyboardEvent.key 的小写形式
- */
-const SHORTCUTS: { key: string; shift?: boolean; action: string }[] = [
-  { key: 'n', action: 'new-file' },
-  { key: 'n', shift: true, action: 'new-window' },
-  { key: 'o', action: 'open-file' },
-  { key: 'o', shift: true, action: 'open-folder' },
-  { key: 's', action: 'save' },
-  { key: 's', shift: true, action: 'save-as' },
-  { key: ',', action: 'settings' },
-  { key: 'f', action: 'find' },
-  { key: 'h', action: 'replace' },
-  { key: '\\', action: 'toggle-sidebar' },
-  { key: '/', action: 'toggle-source' },
-  { key: 'f', shift: true, action: 'toggle-focus' },
-  { key: 'j', action: 'toggle-ai' },
-  { key: 'c', shift: true, action: 'copy-wechat' },
-  { key: 'e', shift: true, action: 'publish-wechat' },
-  { key: 'p', shift: true, action: 'export' }
-]
-
 const menuListeners = new Set<(action: string) => void>()
 
 function installShortcuts() {
@@ -88,7 +21,7 @@ function installShortcuts() {
     (e) => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return
       const key = e.key.toLowerCase()
-      const hit = SHORTCUTS.find((s) => s.key === key && !!s.shift === e.shiftKey)
+      const hit = DESKTOP_SHORTCUTS.find((s) => s.key === key && !!s.shift === e.shiftKey)
       if (!hit) return
       e.preventDefault()
       e.stopPropagation()
@@ -114,7 +47,7 @@ function installNavigationGuards() {
   window.addEventListener('drop', (e) => e.preventDefault())
 }
 
-export async function installBridge(): Promise<void> {
+export async function installWailsBridge(): Promise<void> {
   // 页面（重新）加载期间收到的「打开文件」请求先排队，由前端启动后取走
   const [platform, nativeControls] = await Promise.all([call<string>('Platform'), call<boolean>('NativeControls'), call('PageLoading')])
   if (platform !== 'darwin') installShortcuts()
@@ -122,6 +55,7 @@ export async function installBridge(): Promise<void> {
   window.addEventListener('focus', () => void call('FocusWindow'))
 
   const api: MarkGoApi = {
+    capabilities: DESKTOP_CAPABILITIES,
     history: {
       document: (path) => call('HistoryDocument', path),
       list: (id) => call('HistoryList', id),

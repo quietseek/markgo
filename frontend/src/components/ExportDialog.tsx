@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy, Download, ExternalLink, FileText, FolderOpen, Loader2, RefreshCw, X } from 'lucide-react'
-import type { ExportConfig, ExportFormat, InstallTool, PandocInfo } from '@shared/types'
+import { DESKTOP_CAPABILITIES, type ExportConfig, type ExportFormat, type InstallTool, type PandocInfo } from '@shared/types'
 import { Modal } from './Modal'
 import { Group, Row, Segmented, Switch } from './SettingsDialog'
 import { Select } from './Select'
@@ -252,6 +252,7 @@ export function ExportOptions({
   onPick(kind: PickKind, key: keyof ExportConfig): void
 }) {
   const isPdf = format?.id === 'pdf'
+  const isWeb = (api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web'
   const pathInput = (key: 'docxReference' | 'odtReference' | 'htmlCss' | 'epubCover', kind: 'docx' | 'odt' | 'css' | 'image', placeholder: string) => (
     <div className="export-path">
       <input value={config[key]} onChange={(e) => onChange({ [key]: e.target.value })} placeholder={placeholder} spellCheck={false} />
@@ -260,9 +261,11 @@ export function ExportOptions({
           <X size={13} />
         </button>
       )}
-      <button className="btn sm" onClick={() => onPick(kind, key)}>
-        选择…
-      </button>
+      {!isWeb && (
+        <button className="btn sm" onClick={() => onPick(kind, key)}>
+          选择…
+        </button>
+      )}
     </div>
   )
   return (
@@ -424,32 +427,36 @@ export function ExportSettings({ config, onChange }: { config: ExportConfig; onC
               ? '正在检测…'
               : pandoc.found
                 ? `已安装 Pandoc ${pandoc.version}`
-                : pandoc.error || '未检测到 Pandoc：导出 Word、EPUB 等格式需先安装（导出时会显示安装方法），PDF 无需 Pandoc'
+                : (api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web'
+                  ? 'Web 端原生支持导出排版 HTML 与浏览器打印 PDF；如需导出 Word、EPUB 等格式，请在构建 Docker 镜像时设置 INSTALL_PANDOC=1'
+                  : pandoc.error || '未检测到 Pandoc：导出 Word、EPUB 等格式需先安装（导出时会显示安装方法），PDF 无需 Pandoc'
           }
         >
           <button className="btn sm" disabled={detecting} onClick={() => detect(config.pandocPath)}>
             {detecting ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} 重新检测
           </button>
         </Row>
-        {pandoc && !pandoc.found && (
+        {(api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && pandoc && !pandoc.found && (
           <Row label="安装 Pandoc" stack>
             <InstallButton tool="pandoc" onDetect={() => detect(config.pandocPath)} done={(p) => p.found} />
           </Row>
         )}
-        <Row label="程序位置" desc={pandoc?.found ? pandoc.path : '留空时自动查找'} stack>
-          <div className="export-path">
-            <input
-              value={config.pandocPath}
-              onChange={(e) => onChange({ pandocPath: e.target.value })}
-              onBlur={() => detect(config.pandocPath)}
-              placeholder="留空自动查找"
-              spellCheck={false}
-            />
-            <button className="btn sm" onClick={() => pick('pandoc', 'pandocPath')}>
-              选择…
-            </button>
-          </div>
-        </Row>
+        {(api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && (
+          <Row label="程序位置" desc={pandoc?.found ? pandoc.path : '留空时自动查找'} stack>
+            <div className="export-path">
+              <input
+                value={config.pandocPath}
+                onChange={(e) => onChange({ pandocPath: e.target.value })}
+                onBlur={() => detect(config.pandocPath)}
+                placeholder="留空自动查找"
+                spellCheck={false}
+              />
+              <button className="btn sm" onClick={() => pick('pandoc', 'pandocPath')}>
+                选择…
+              </button>
+            </div>
+          </Row>
+        )}
       </Group>
       <Group title="格式选项">
         <Row label="查看格式" desc="各格式的选项分别保存，导出时使用">

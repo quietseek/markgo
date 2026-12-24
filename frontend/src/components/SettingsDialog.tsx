@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Blocks, ChevronDown, CloudUpload, FileOutput, FileText, FolderOpen, FolderPlus, Image, Moon, PenLine, Plus, Send, Settings2, Sun, Trash2 } from 'lucide-react'
-import { AGENT_PRESETS, IMAGE_GEN_PROVIDERS, TRAY_MENU_ITEMS, WRITING_LENGTHS, WRITING_STYLE_PRESETS, type AgentProfile, type AppSettings, type TyporaThemeImport, type TyporaThemeInfo } from '@shared/types'
+import { Blocks, ChevronDown, CloudUpload, FileOutput, FileText, FolderOpen, FolderPlus, Image, Moon, PenLine, Plus, Send, Settings2, Sun, Trash2, Users } from 'lucide-react'
+import { AGENT_PRESETS, DESKTOP_CAPABILITIES, IMAGE_GEN_PROVIDERS, OPENAI_PRESETS, TRAY_MENU_ITEMS, WRITING_LENGTHS, WRITING_STYLE_PRESETS, type AgentProfile, type AppSettings, type TyporaThemeImport, type TyporaThemeInfo } from '@shared/types'
 import { Modal } from './Modal'
 import { toast } from '../lib/toast'
 import { confirmDialog } from '../lib/confirm'
@@ -10,6 +10,7 @@ import { ExportSettings } from './ExportDialog'
 import { BackupSettings } from './BackupSettings'
 import { ComboBox, Select, type SelectOption } from './Select'
 import { TypographySettings } from './TypographySettings'
+import { TeamSettings } from './TeamSettings'
 
 const isMac = window.markgo.platform === 'darwin'
 
@@ -20,7 +21,7 @@ interface Props {
   onClose(): void
 }
 
-export type SettingsTab = 'general' | 'editor' | 'export' | 'image' | 'backup' | 'writing' | 'ai' | 'publish'
+export type SettingsTab = 'general' | 'editor' | 'export' | 'image' | 'backup' | 'writing' | 'ai' | 'publish' | 'team'
 type Tab = SettingsTab
 
 const TABS: { key: Tab; label: string; Icon: typeof Settings2 }[] = [
@@ -31,7 +32,8 @@ const TABS: { key: Tab; label: string; Icon: typeof Settings2 }[] = [
   { key: 'backup', label: '自动备份', Icon: CloudUpload },
   { key: 'writing', label: '写作偏好', Icon: PenLine },
   { key: 'ai', label: 'ACP 集成', Icon: Blocks },
-  { key: 'publish', label: '发布渠道', Icon: Send }
+  { key: 'publish', label: '发布渠道', Icon: Send },
+  { key: 'team', label: '团队成员', Icon: Users }
 ]
 
 /** 本地图片目录常用预设：可从列表选择，也可直接输入自定义目录 */
@@ -117,12 +119,20 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
     <Modal title="设置" onClose={onClose} width={780}>
       <div className="settings">
         <nav className="settings-nav">
-          {TABS.map(({ key, label, Icon }) => (
-            <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-              <Icon size={15} strokeWidth={1.8} />
-              {label}
-            </button>
-          ))}
+          {TABS.filter((t) => {
+            const caps = window.markgo.capabilities ?? DESKTOP_CAPABILITIES
+            if (t.key === 'team') return !!window.markgo.users
+            if (t.key === 'backup' && caps.runtime === 'web') return false
+            return true
+          }).map(({ key, label, Icon }) => {
+            const displayLabel = key === 'ai' && !(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).acp ? 'AI 模型' : label
+            return (
+              <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+                <Icon size={15} strokeWidth={1.8} />
+                {displayLabel}
+              </button>
+            )
+          })}
         </nav>
         <div className="settings-body">
           {tab === 'general' && (
@@ -148,46 +158,56 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
                 <Row label="文档标签页" desc="在同一窗口快速切换文档；关闭最后一个标签后显示示例文档">
                   <Switch checked={draft.showDocumentTabs} onChange={(showDocumentTabs) => set({ showDocumentTabs })} />
                 </Row>
-                <Row label="打开新文件" desc="同一工作区内打开文件时使用；文件已打开时切换到对应窗口">
-                  {draft.showDocumentTabs ? <span className="muted">在标签页中打开</span> : <Segmented value={draft.openFileMode} options={[["current", "当前窗口"], ["new", "新窗口"]]} onChange={(openFileMode) => set({ openFileMode })} />}
-                </Row>
-                <Row label="打开不同工作区" desc="打开其他文件夹或工作区外的文件时使用；替换前自动保存当前文档">
-                  <Segmented value={draft.openWorkspaceMode} options={[["current", "覆盖当前窗口"], ["new", "新建窗口"]]} onChange={(openWorkspaceMode) => set({ openWorkspaceMode })} />
-                </Row>
-                <Row label="关闭最后一个窗口时">
-                  <Segmented
-                    value={draft.closeAction}
-                    options={[
-                      ['quit', '退出应用'],
-                      ['background', isMac ? '保留在程序坞' : '最小化到托盘']
-                    ]}
-                    onChange={(closeAction) => set({ closeAction })}
-                  />
-                </Row>
-                <Row label="窗口按钮" desc="标题栏的最小化 / 最大化 / 关闭按钮样式">
-                  <Segmented
-                    value={draft.windowControls}
-                    options={[
-                      ['classic', '经典'],
-                      ['traffic', '红绿灯']
-                    ]}
-                    onChange={(windowControls) => set({ windowControls })}
-                  />
-                </Row>
-                {draft.windowControls === 'traffic' && (
-                  <Row label="红绿灯位置">
+                {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).multiWindow && (
+                  <>
+                    <Row label="打开新文件" desc="同一工作区内打开文件时使用；文件已打开时切换到对应窗口">
+                      {draft.showDocumentTabs ? <span className="muted">在标签页中打开</span> : <Segmented value={draft.openFileMode} options={[["current", "当前窗口"], ["new", "新窗口"]]} onChange={(openFileMode) => set({ openFileMode })} />}
+                    </Row>
+                    <Row label="打开不同工作区" desc="打开其他文件夹或工作区外的文件时使用；替换前自动保存当前文档">
+                      <Segmented value={draft.openWorkspaceMode} options={[["current", "覆盖当前窗口"], ["new", "新建窗口"]]} onChange={(openWorkspaceMode) => set({ openWorkspaceMode })} />
+                    </Row>
+                  </>
+                )}
+                {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).tray && (
+                  <Row label="关闭最后一个窗口时">
                     <Segmented
-                      value={draft.trafficPosition}
+                      value={draft.closeAction}
                       options={[
-                        ['left', '左侧'],
-                        ['right', '右侧']
+                        ['quit', '退出应用'],
+                        ['background', isMac ? '保留在程序坞' : '最小化到托盘']
                       ]}
-                      onChange={(trafficPosition) => set({ trafficPosition })}
+                      onChange={(closeAction) => set({ closeAction })}
                     />
                   </Row>
                 )}
+                {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).windowControls && (
+                  <>
+                    <Row label="窗口按钮" desc="标题栏的最小化 / 最大化 / 关闭按钮样式">
+                      <Segmented
+                        value={draft.windowControls}
+                        options={[
+                          ['classic', '经典'],
+                          ['traffic', '红绿灯']
+                        ]}
+                        onChange={(windowControls) => set({ windowControls })}
+                      />
+                    </Row>
+                    {draft.windowControls === 'traffic' && (
+                      <Row label="红绿灯位置">
+                        <Segmented
+                          value={draft.trafficPosition}
+                          options={[
+                            ['left', '左侧'],
+                            ['right', '右侧']
+                          ]}
+                          onChange={(trafficPosition) => set({ trafficPosition })}
+                        />
+                      </Row>
+                    )}
+                  </>
+                )}
               </Group>
-              {(isMac || draft.closeAction === 'background') && (
+              {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).tray && (isMac || draft.closeAction === 'background') && (
                 <Group title={isMac ? '程序坞菜单' : '托盘菜单'}>
                   <Row
                     label="菜单项目"
@@ -212,11 +232,13 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
                   </Row>
                 </Group>
               )}
-              <Group title="更新">
-                <Row label="自动检查更新" desc="启动后及每 6 小时在后台检查，有新版本时在左下角提示">
-                  <Switch checked={draft.autoCheckUpdate} onChange={(autoCheckUpdate) => set({ autoCheckUpdate })} />
-                </Row>
-              </Group>
+              {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).autoUpdate && (
+                <Group title="更新">
+                  <Row label="自动检查更新" desc="启动后及每 6 小时在后台检查，有新版本时在左下角提示">
+                    <Switch checked={draft.autoCheckUpdate} onChange={(autoCheckUpdate) => set({ autoCheckUpdate })} />
+                  </Row>
+                </Group>
+              )}
             </>
           )}
 
@@ -287,18 +309,20 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
 
           {tab === 'image' && (
             <>
-              <Group title="图床">
-                <Row label="图片存放方式">
-                  <Segmented
-                    value={draft.imageUploadMode}
-                    options={[
-                      ['picgo', 'PicGo 图床'],
-                      ['local', '本地目录']
-                    ]}
-                    onChange={(imageUploadMode) => set({ imageUploadMode })}
-                  />
-                </Row>
-                {draft.imageUploadMode === 'picgo' ? (
+              <Group title={(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web' ? '图片存储' : '图床'}>
+                {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && (
+                  <Row label="图片存放方式">
+                    <Segmented
+                      value={draft.imageUploadMode}
+                      options={[
+                        ['picgo', 'PicGo 图床'],
+                        ['local', '本地目录']
+                      ]}
+                      onChange={(imageUploadMode) => set({ imageUploadMode })}
+                    />
+                  </Row>
+                )}
+                {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && draft.imageUploadMode === 'picgo' ? (
                   <Row label="PicGo Server" desc="需在 PicGo / PicList 中开启 Server" stack>
                     <div className="row">
                       <input value={draft.picgoServer} onChange={(e) => set({ picgoServer: e.target.value })} placeholder="http://127.0.0.1:36677" />
@@ -377,6 +401,8 @@ export function SettingsDialog({ settings, initialTab = 'general', onSave, onClo
               </Group>
             </>
           )}
+
+          {tab === 'team' && <TeamSettings />}
         </div>
       </div>
     </Modal>
@@ -443,14 +469,18 @@ function TyporaThemes({ draft, set }: { draft: AppSettings; set(patch: Partial<A
       >
         <div className="typora-theme-actions">
           <button className="btn" onClick={() => importThemes(window.markgo.themes.import)}>
-            <Plus size={14} /> 导入主题文件…
+            <Plus size={14} /> {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web' ? '上传主题文件 (.css)…' : '导入主题文件…'}
           </button>
-          <button className="btn" onClick={() => importThemes(window.markgo.themes.importFolder)}>
-            <FolderPlus size={14} /> 从文件夹批量导入…
-          </button>
-          <button className="btn" title="在文件管理器中打开主题目录，可手动添加或删除主题文件" onClick={() => window.markgo.themes.openFolder()}>
-            <FolderOpen size={14} /> 打开主题目录
-          </button>
+          {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && (
+            <button className="btn" onClick={() => importThemes(window.markgo.themes.importFolder)}>
+              <FolderPlus size={14} /> 从文件夹批量导入…
+            </button>
+          )}
+          {(window.markgo.capabilities ?? DESKTOP_CAPABILITIES).revealInFileManager && (
+            <button className="btn" title="在文件管理器中打开主题目录，可手动添加或删除主题文件" onClick={() => window.markgo.themes.openFolder()}>
+              <FolderOpen size={14} /> 打开主题目录
+            </button>
+          )}
         </div>
       </Row>
       {themes.length > 0 && (
@@ -672,50 +702,77 @@ function Integrations({
 
   const addAgent = () => {
     const id = `custom-${Date.now().toString(36)}`
-    setAi({ ...ai, agents: [...ai.agents, { id, name: '自定义 Agent', command: '' }] })
+    setAi({ ...ai, agents: [...ai.agents, { id, name: '自定义 Agent', kind: 'acp', command: '' }] })
     setOpen(id)
   }
 
+  const addOpenAIModel = (presetId = 'openai') => {
+    const preset = OPENAI_PRESETS.find((p) => p.id === presetId) ?? OPENAI_PRESETS[0]
+    const id = `openai-${Date.now().toString(36)}`
+    setAi({
+      ...ai,
+      agents: [
+        ...ai.agents,
+        {
+          id,
+          name: preset.name,
+          kind: 'openai',
+          command: '',
+          baseUrl: preset.baseUrl,
+          apiKey: '',
+          model: preset.model,
+          enableTools: true
+        }
+      ]
+    })
+    setOpen(id)
+  }
+
+  const caps = window.markgo.capabilities ?? DESKTOP_CAPABILITIES
+  const openaiAgents = ai.agents.filter((a) => a.kind === 'openai')
+  const acpAgents = ai.agents.filter((a) => (a.kind ?? 'acp') === 'acp')
+
   const badge = (a: AgentProfile) => {
-    if (installing === a.id) return <span className="int-badge busy">{a.installed ? '连接中' : '安装中'}</span>
+    const isHttp = a.kind === 'openai'
+    if (installing === a.id) return <span className="int-badge busy">{a.installed || isHttp ? '连接中' : '安装中'}</span>
     if (a.id === ai.activeAgentId) {
       if (agent.status === 'ready') return <span className="int-badge ok">已连接</span>
       if (agent.status === 'starting') return <span className="int-badge busy">连接中</span>
       if (agent.status === 'error' && a.installed) return <span className="int-badge err">连接失败</span>
       if (a.installed) return <span className="int-badge">当前使用</span>
     }
-    return a.installed ? <span className="int-badge">已安装</span> : null
+    return a.installed ? <span className="int-badge">{isHttp ? '已配置' : '已安装'}</span> : null
+  }
+
+  const canConnect = (a: AgentProfile) => {
+    if (a.kind === 'openai') return !!a.model?.trim()
+    return !!a.command.trim()
   }
 
   return (
     <>
-      <h4 className="settings-section">ACP Agent</h4>
+      <h4 className="settings-section">OpenAI 兼容模型（API）</h4>
       <div className="int-list">
-        {ai.agents.map((a) => {
-          const preset = AGENT_PRESETS.find((p) => p.id === a.id)
+        {openaiAgents.map((a) => {
           const expanded = open === a.id
           const isActive = a.id === ai.activeAgentId && a.installed
           return (
             <div key={a.id} className={`int-card${expanded ? ' open' : ''}`}>
               <div className="int-row">
-                <span className="int-avatar">{(a.name.trim()[0] || '?').toUpperCase()}</span>
+                <span className="int-avatar">{(a.name.trim()[0] || 'A').toUpperCase()}</span>
                 <div className="int-main">
                   <div className="int-name">
                     {a.name}
                     {badge(a)}
                   </div>
-                  <div className="int-desc">{preset ? AGENT_DESCRIPTIONS[a.id] : a.command || '尚未填写启动命令'}</div>
+                  <div className="int-desc">{a.model ? `${a.model}${a.baseUrl ? ` · ${a.baseUrl}` : ''}` : '尚未填写模型名称'}</div>
                 </div>
-                {!a.installed ? (
-                  <button className="btn" disabled={!!installing || !a.command.trim()} onClick={() => connect(a)}>
-                    {installing === a.id ? '安装中…' : '安装'}
-                  </button>
-                ) : isActive ? (
-                  <button className="btn ghost" disabled={!!installing} onClick={() => connect(a)}>
+                {isActive ? (
+                  <button className="btn ghost" disabled={!!installing || !canConnect(a)} onClick={() => connect(a)}>
                     {installing === a.id ? '连接中…' : '重新连接'}
                   </button>
                 ) : (
-                  <button className="btn" disabled={!!installing} onClick={() => connect(a)}>
+                  <button className="btn" disabled={!!installing || !canConnect(a)} onClick={() => connect(a)}>
                     {installing === a.id ? '连接中…' : '使用'}
                   </button>
                 )}
@@ -725,36 +782,129 @@ function Integrations({
               </div>
               {expanded && (
                 <div className="int-detail">
-                  {!preset && <input value={a.name} placeholder="名称" onChange={(e) => patchAgent(a.id, { name: e.target.value })} />}
-                  <textarea
+                  <div className="row" style={{ gap: 8 }}>
+                    <input value={a.name} placeholder="显示名称（如 DeepSeek）" onChange={(e) => patchAgent(a.id, { name: e.target.value })} />
+                    <Select
+                      value=""
+                      placeholder="套用预设…"
+                      options={OPENAI_PRESETS.map((p) => ({ value: p.id, label: p.name, hint: p.model || undefined }))}
+                      onChange={(val) => {
+                        const p = OPENAI_PRESETS.find((x) => x.id === val)
+                        if (p) patchAgent(a.id, { name: p.name, baseUrl: p.baseUrl, model: p.model })
+                      }}
+                    />
+                  </div>
+                  <input
                     className="mono"
-                    rows={2}
-                    value={a.command}
-                    placeholder="ACP 模式的启动命令"
-                    onChange={(e) => patchAgent(a.id, { command: e.target.value })}
+                    value={a.baseUrl ?? ''}
+                    placeholder="接口地址，如 https://api.openai.com/v1"
+                    onChange={(e) => patchAgent(a.id, { baseUrl: e.target.value })}
                   />
+                  <input
+                    className="mono"
+                    type="password"
+                    value={a.apiKey ?? ''}
+                    placeholder="API Key（本地 Ollama 可留空）"
+                    onChange={(e) => patchAgent(a.id, { apiKey: e.target.value })}
+                  />
+                  <input
+                    className="mono"
+                    value={a.model ?? ''}
+                    placeholder="模型名称，如 gpt-4o-mini、deepseek-chat"
+                    onChange={(e) => patchAgent(a.id, { model: e.target.value })}
+                  />
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                    <span className="muted">启用文档编辑工具（AI 提出局部修改后由你差异审阅）</span>
+                    <Switch checked={a.enableTools !== false} onChange={(enableTools) => patchAgent(a.id, { enableTools })} />
+                  </div>
                   <div className="row end">
-                    {preset && (
-                      <button className="btn ghost" disabled={a.command === preset.command} onClick={() => patchAgent(a.id, { command: preset.command })}>
-                        恢复默认命令
-                      </button>
-                    )}
-                    {(a.installed || !preset) && (
-                      <button className="btn ghost" onClick={() => uninstall(a)}>
-                        {preset ? '卸载' : '删除'}
-                      </button>
-                    )}
+                    <button className="btn ghost" onClick={() => uninstall(a)}>
+                      删除
+                    </button>
                   </div>
                 </div>
               )}
             </div>
           )
         })}
-        <button className="int-add" onClick={addAgent}>
-          ＋ 添加自定义 Agent
+        <button className="int-add" onClick={() => addOpenAIModel('openai')}>
+          ＋ 添加 OpenAI 兼容模型
         </button>
       </div>
-      <p className="note">需先在终端完成对应 Agent 的登录；预置 Agent 通过 npx 安装，首次需下载。</p>
+      <p className="note">支持 OpenAI、DeepSeek、OpenRouter、硅基流动、通义千问、Ollama 等任何兼容 /chat/completions 的接口；API Key 加密保存。</p>
+
+      {caps.acp && (
+        <>
+          <h4 className="settings-section" style={{ marginTop: 20 }}>
+            ACP Agent（本地 CLI）
+          </h4>
+          <div className="int-list">
+            {acpAgents.map((a) => {
+              const preset = AGENT_PRESETS.find((p) => p.id === a.id)
+              const expanded = open === a.id
+              const isActive = a.id === ai.activeAgentId && a.installed
+              return (
+                <div key={a.id} className={`int-card${expanded ? ' open' : ''}`}>
+                  <div className="int-row">
+                    <span className="int-avatar">{(a.name.trim()[0] || '?').toUpperCase()}</span>
+                    <div className="int-main">
+                      <div className="int-name">
+                        {a.name}
+                        {badge(a)}
+                      </div>
+                      <div className="int-desc">{preset ? AGENT_DESCRIPTIONS[a.id] : a.command || '尚未填写启动命令'}</div>
+                    </div>
+                    {!a.installed ? (
+                      <button className="btn" disabled={!!installing || !a.command.trim()} onClick={() => connect(a)}>
+                        {installing === a.id ? '安装中…' : '安装'}
+                      </button>
+                    ) : isActive ? (
+                      <button className="btn ghost" disabled={!!installing} onClick={() => connect(a)}>
+                        {installing === a.id ? '连接中…' : '重新连接'}
+                      </button>
+                    ) : (
+                      <button className="btn" disabled={!!installing} onClick={() => connect(a)}>
+                        {installing === a.id ? '连接中…' : '使用'}
+                      </button>
+                    )}
+                    <button className="icon-btn int-more" title="配置" onClick={() => setOpen(expanded ? null : a.id)}>
+                      <ChevronDown size={15} />
+                    </button>
+                  </div>
+                  {expanded && (
+                    <div className="int-detail">
+                      {!preset && <input value={a.name} placeholder="名称" onChange={(e) => patchAgent(a.id, { name: e.target.value })} />}
+                      <textarea
+                        className="mono"
+                        rows={2}
+                        value={a.command}
+                        placeholder="ACP 模式的启动命令"
+                        onChange={(e) => patchAgent(a.id, { command: e.target.value })}
+                      />
+                      <div className="row end">
+                        {preset && (
+                          <button className="btn ghost" disabled={a.command === preset.command} onClick={() => patchAgent(a.id, { command: preset.command })}>
+                            恢复默认命令
+                          </button>
+                        )}
+                        {(a.installed || !preset) && (
+                          <button className="btn ghost" onClick={() => uninstall(a)}>
+                            {preset ? '卸载' : '删除'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            <button className="int-add" onClick={addAgent}>
+              ＋ 添加自定义 Agent
+            </button>
+          </div>
+          <p className="note">需先在终端完成对应 Agent 的登录；预置 Agent 通过 npx 安装，首次需下载。</p>
+        </>
+      )}
     </>
   )
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/quietseek/markgo/internal/acp"
+	"github.com/quietseek/markgo/internal/ai"
 	"github.com/quietseek/markgo/internal/backup"
 	"github.com/quietseek/markgo/internal/files"
 	"github.com/quietseek/markgo/internal/history"
@@ -40,7 +41,7 @@ type Bridge struct {
 	app         *application.App
 	window      *application.WebviewWindow
 	store       *settings.Store
-	acp         *acp.Manager
+	acp         *ai.Manager
 	uploader    *images.Uploader
 	wechat      *wechat.Client
 
@@ -89,14 +90,16 @@ func newBridge(store *settings.Store) *Bridge {
 		return images.Config{Mode: s.ImageUploadMode, PicgoServer: s.PicgoServer, LocalAssetsDir: s.LocalAssetsDir}
 	}}
 	b.wechat = &wechat.Client{Config: func() settings.WechatConfig { return store.Get().Wechat }}
-	b.acp = acp.NewManager(acp.Host{
+	b.acp = ai.NewManager(ai.Host{
 		Emit: func(e acp.Event) { emitTo(b.window, "ai:event", e) },
 		Profile: func() *settings.AgentProfile {
 			s := store.Get()
 			return s.ActiveAgent()
 		},
-		Cwd:     b.agentCwd,
-		Version: Version,
+		Cwd:      b.agentCwd,
+		Version:  Version,
+		AllowACP: true,
+		History:  b.historyStore,
 	})
 	return b
 }

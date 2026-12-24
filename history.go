@@ -149,6 +149,7 @@ func (b *Bridge) promptChat(input acp.PromptInput) promptResult {
 	if err != nil {
 		return promptResult{Error: err.Error()}
 	}
+	input.ConversationID = c.ID
 	input.SessionID, input.WorkingDirectory, input.Fresh = c.SessionID, c.WorkingDirectory, c.SessionID == ""
 	input.SessionCreated = func(id string) error {
 		if err := s.SetSession(c.ID, id); err != nil {

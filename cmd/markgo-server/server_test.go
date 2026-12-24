@@ -1,0 +1,289 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/quietseek/markgo/internal/settings"
+)
+
+func TestPathJailBlocksEscape(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	jail, err := newPathJail(ws, data)
+	if err != nil {
+		t.Fatalf("newPathJail: %v", err)
+	}
+
+	if _, err := jail.resolve(filepath.Join(ws, "note.md"), false); err != nil {
+		t.Fatalf("expected inside path allowed, got: %v", err)
+	}
+	if _, err := jail.resolve(filepath.Join(ws, "..", "secret.txt"), false); err == nil {
+		t.Fatalf("expected parent traversal blocked")
+	}
+	if _, err := jail.resolve("/etc/passwd", false); err == nil {
+		t.Fatalf("expected absolute outside path blocked")
+	}
+	if _, err := jail.resolve(jail.scratch, true); err != nil {
+		t.Fatalf("expected scratch path allowed when allowScratch=true, got: %v", err)
+	}
+}
+
+func TestAuthAndRPCRoundtrip(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	static := filepath.Join(base, "static")
+	_ = os.MkdirAll(static, 0o755)
+	_ = os.WriteFile(filepath.Join(static, "index.html"), []byte("<html>markgo</html>"), 0o644)
+
+	jail, err := newPathJail(ws, data)
+	if err != nil {
+		t.Fatalf("newPathJail: %v", err)
+	}
+	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("test-secret", ""))
+	users, err := newUserStore(jail.dataDir)
+	if err != nil {
+		t.Fatalf("newUserStore: %v", err)
+	}
+	if err := users.bootstrapFromEnv("", "", "", "alice:pass123"); err != nil {
+		t.Fatalf("bootstrapFromEnv: %v", err)
+	}
+	auth := newAuthManager(users, "test-secret")
+	srv := newWebServer(jail, store, auth, static)
+	defer srv.shutdown()
+
+	ts := httptest.NewServer(srv.routes())
+	defer ts.Close()
+
+	// 1. 未登录调用 RPC 应返回 401
+	resp, err := http.Post(ts.URL+"/api/rpc/GetSettings", "application/json", bytes.NewBufferString(`{"args":[]}`))
+	if err != nil {
+		t.Fatalf("post rpc: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", resp.StatusCode)
+	}
+
+	// 2. 登录获取 Cookie
+	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewBufferString(`{"username":"alice","password":"pass123"}`))
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 login, got %d", loginResp.StatusCode)
+	}
+	cookies := loginResp.Cookies()
+	if len(cookies) == 0 {
+		t.Fatalf("expected session cookie")
+	}
+
+	// 3. 带 Cookie 写文件并读回
+	callRPC := func(method string, args ...any) map[string]any {
+		body, _ := json.Marshal(map[string]any{"args": args})
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/rpc/"+method, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-MarkGo-Client-Id", "tab-1")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("rpc %s: %v", method, err)
+		}
+		defer r.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&out)
+		return out
+	}
+
+	notePath := filepath.Join(jail.workspace, "hello.md")
+	if out := callRPC("WriteFile", notePath, "# Hello Web"); out["ok"] != true {
+		t.Fatalf("WriteFile failed: %+v", out)
+	}
+	out := callRPC("ReadFile", notePath)
+	if out["ok"] != true || out["data"] != "# Hello Web" {
+		t.Fatalf("ReadFile mismatch: %+v", out)
+	}
+	// 4. 越权读取应失败
+	if escape := callRPC("ReadFile", "/etc/passwd"); escape["ok"] != false {
+		t.Fatalf("expected escape ReadFile to fail, got: %+v", escape)
+	}
+}
+
+func TestOptimisticLockDetectsConflict(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	static := filepath.Join(base, "static")
+	_ = os.MkdirAll(static, 0o755)
+
+	jail, err := newPathJail(ws, data)
+	if err != nil {
+		t.Fatalf("newPathJail: %v", err)
+	}
+	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("k", ""))
+	users, _ := newUserStore(jail.dataDir)
+	auth := newAuthManager(users, "k")
+	srv := newWebServer(jail, store, auth, static)
+	defer srv.shutdown()
+
+	note := filepath.Join(jail.workspace, "shared.md")
+	_ = os.WriteFile(note, []byte("v1"), 0o644)
+
+	callAs := func(clientID, method string, args ...any) (any, error) {
+		rawArgs := make([]json.RawMessage, len(args))
+		for i, a := range args {
+			b, _ := json.Marshal(a)
+			rawArgs[i] = b
+		}
+		return srv.dispatchRPC(clientID, method, rawArgs)
+	}
+
+	// Alice 和 Bob 同时打开 v1
+	if _, err := callAs("alice", "ReadFile", note); err != nil {
+		t.Fatalf("alice read: %v", err)
+	}
+	if _, err := callAs("bob", "ReadFile", note); err != nil {
+		t.Fatalf("bob read: %v", err)
+	}
+
+	// Alice 先保存 v2
+	if _, err := callAs("alice", "WriteFile", note, "v2-by-alice"); err != nil {
+		t.Fatalf("alice write: %v", err)
+	}
+
+	// Bob 基于旧版 v1 尝试保存，应触发冲突拦截
+	if _, err := callAs("bob", "WriteFile", note, "v2-by-bob"); err == nil {
+		t.Fatalf("expected conflict error when bob writes stale version")
+	}
+
+	// Bob 重新读取后再保存应成功
+	if _, err := callAs("bob", "ReadFile", note); err != nil {
+		t.Fatalf("bob re-read: %v", err)
+	}
+	if _, err := callAs("bob", "WriteFile", note, "v3-by-bob"); err != nil {
+		t.Fatalf("bob write after refresh: %v", err)
+	}
+}
+
+func TestUserManagementRBAC(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	static := filepath.Join(base, "static")
+	_ = os.MkdirAll(static, 0o755)
+
+	jail, _ := newPathJail(ws, data)
+	users, err := newUserStore(jail.dataDir)
+	if err != nil {
+		t.Fatalf("newUserStore: %v", err)
+	}
+	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("s", ""))
+	auth := newAuthManager(users, "s")
+	srv := newWebServer(jail, store, auth, static)
+	defer srv.shutdown()
+
+	ts := httptest.NewServer(srv.routes())
+	defer ts.Close()
+
+	doReq := func(method, path string, cookies []*http.Cookie, payload any) (*http.Response, map[string]any) {
+		var body []byte
+		if payload != nil {
+			body, _ = json.Marshal(payload)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+
+	// 1. 初始免登模式下创建首个管理员，应自动签发管理员会话 Cookie 并开启鉴权
+	resp, out := doReq(http.MethodPost, "/api/users", nil, map[string]any{
+		"username":    "admin",
+		"displayName": "团队管理员",
+		"password":    "admin123",
+		"role":        "admin",
+	})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("create first admin failed: status=%d out=%+v", resp.StatusCode, out)
+	}
+	adminCookies := resp.Cookies()
+	if len(adminCookies) == 0 {
+		t.Fatalf("expected auto-login cookie for first admin")
+	}
+
+	// 2. 管理员创建普通成员 bob
+	resp, out = doReq(http.MethodPost, "/api/users", adminCookies, map[string]any{
+		"username":    "bob",
+		"displayName": "Bob",
+		"password":    "bob12345",
+		"role":        "member",
+	})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("create member failed: %+v", out)
+	}
+
+	// 3. bob 登录，不能列出或删除用户（403）
+	bobLogin, _ := doReq(http.MethodPost, "/api/auth/login", nil, map[string]any{
+		"username": "bob",
+		"password": "bob12345",
+	})
+	bobCookies := bobLogin.Cookies()
+	resp, _ = doReq(http.MethodGet, "/api/users", bobCookies, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for member listing users, got %d", resp.StatusCode)
+	}
+
+	// 4. bob 修改自己的密码成功
+	resp, out = doReq(http.MethodPost, "/api/users/me/password", bobCookies, map[string]any{
+		"oldPassword": "bob12345",
+		"newPassword": "bobNew999",
+	})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("bob change password failed: %+v", out)
+	}
+
+	// 5. 管理员禁用 bob，bob 的已有 Cookie 立即失效（401）
+	resp, out = doReq(http.MethodPatch, "/api/users/bob", adminCookies, map[string]any{
+		"disabled": true,
+	})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("disable bob failed: %+v", out)
+	}
+	resp, _ = doReq(http.MethodPost, "/api/rpc/GetSettings", bobCookies, map[string]any{"args": []any{}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for disabled user, got %d", resp.StatusCode)
+	}
+
+	// 6. 不能删除或降级最后一个管理员
+	resp, out = doReq(http.MethodPatch, "/api/users/admin", adminCookies, map[string]any{
+		"role": "member",
+	})
+	if resp.StatusCode == http.StatusOK || out["ok"] == true {
+		t.Fatalf("expected demoting last admin to fail")
+	}
+
+	// 7. 管理员删除 bob 成功
+	resp, out = doReq(http.MethodDelete, "/api/users/bob", adminCookies, nil)
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("delete bob failed: %+v", out)
+	}
+}

@@ -4,10 +4,33 @@ package settings
 type AgentProfile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Provider 类型：空或 "acp" 为本地 ACP Agent，"openai" 为 OpenAI 兼容 HTTP 接口
+	Kind string `json:"kind,omitempty"`
 	// 通过登录 shell 执行的启动命令，需启动一个 ACP（Agent Client Protocol）Agent
 	Command string `json:"command"`
+	// OpenAI 兼容接口配置（Kind == "openai" 时生效）
+	BaseURL     string `json:"baseUrl,omitempty"`
+	APIKey      string `json:"apiKey,omitempty"`
+	Model       string `json:"model,omitempty"`
+	EnableTools *bool  `json:"enableTools,omitempty"`
 	// 已在「设置 → 集成」中安装（成功连接过一次）；nil 表示旧版本配置，尚无此概念
 	Installed *bool `json:"installed,omitempty"`
+}
+
+// EffectiveKind 返回规范化后的 Provider 类型（空值默认视为 "acp"）
+func (a AgentProfile) EffectiveKind() string {
+	if a.Kind == "" {
+		return "acp"
+	}
+	return a.Kind
+}
+
+// ToolsEnabled 返回 HTTP Provider 是否启用文档编辑工具（默认开启）
+func (a AgentProfile) ToolsEnabled() bool {
+	if a.EnableTools == nil {
+		return true
+	}
+	return *a.EnableTools
 }
 
 type AiConfig struct {

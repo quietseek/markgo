@@ -59,6 +59,9 @@ func (s *Store) load() *AppSettings {
 	cfg.Backup.S3.SecretAccessKey = s.secrets.Open(cfg.Backup.S3.SecretAccessKey)
 	cfg.Backup.WebDAV.Password = s.secrets.Open(cfg.Backup.WebDAV.Password)
 	cfg.Backup.GitHub.Token = s.secrets.Open(cfg.Backup.GitHub.Token)
+	for i := range cfg.AI.Agents {
+		cfg.AI.Agents[i].APIKey = s.secrets.Open(cfg.AI.Agents[i].APIKey)
+	}
 	s.migrate(&cfg, stored)
 	s.cache = &cfg
 	return s.cache
@@ -144,6 +147,9 @@ func (s *Store) Set(patch map[string]json.RawMessage) (AppSettings, error) {
 	onDisk.Backup.S3.SecretAccessKey = s.secrets.Seal(next.Backup.S3.SecretAccessKey)
 	onDisk.Backup.WebDAV.Password = s.secrets.Seal(next.Backup.WebDAV.Password)
 	onDisk.Backup.GitHub.Token = s.secrets.Seal(next.Backup.GitHub.Token)
+	for i := range onDisk.AI.Agents {
+		onDisk.AI.Agents[i].APIKey = s.secrets.Seal(next.AI.Agents[i].APIKey)
+	}
 	data, _ := json.MarshalIndent(onDisk, "", "  ")
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return clone(&next), err

@@ -115,13 +115,105 @@ export type EditorWidth = 'default' | 'wide' | 'full'
 export type CloseAction = 'quit' | 'background'
 export type WindowControls = 'classic' | 'traffic'
 
+export type AgentKind = 'acp' | 'openai'
+
 export interface AgentProfile {
   id: string
   name: string
+  /** Provider 类型：默认 'acp'（本地 CLI）；'openai'（OpenAI 兼容 HTTP API） */
+  kind?: AgentKind
   /** 通过登录 shell 执行的启动命令，需启动一个 ACP（Agent Client Protocol）Agent */
   command: string
+  /** OpenAI 兼容接口地址（kind === 'openai'） */
+  baseUrl?: string
+  /** OpenAI 兼容接口 API Key（加密存储） */
+  apiKey?: string
+  /** 模型名称（如 gpt-4o-mini、deepseek-chat） */
+  model?: string
+  /** 是否启用文档编辑工具（默认开启，修改仍需用户差异审阅） */
+  enableTools?: boolean
   /** 已在「设置 → ACP 集成」中安装（成功连接过一次） */
   installed?: boolean
+}
+
+export interface OpenAIPreset {
+  id: string
+  name: string
+  baseUrl: string
+  model: string
+}
+
+export const OPENAI_PRESETS: OpenAIPreset[] = [
+  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4' },
+  { id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-72B-Instruct' },
+  { id: 'qwen-api', name: '通义千问（百炼）', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+  { id: 'ollama', name: 'Ollama（本地）', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b' },
+  { id: 'custom', name: '自定义 OpenAI 兼容', baseUrl: '', model: '' }
+]
+
+export interface TeamUser {
+  username: string
+  displayName?: string
+  role: 'admin' | 'member'
+  disabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TeamUserCreate {
+  username: string
+  displayName?: string
+  password: string
+  role?: 'admin' | 'member'
+}
+
+export interface TeamUserPatch {
+  displayName?: string
+  role?: 'admin' | 'member'
+  disabled?: boolean
+  password?: string
+}
+
+export interface RuntimeCapabilities {
+  runtime: 'desktop' | 'web'
+  /** 是否支持本地 ACP CLI Agent */
+  acp: boolean
+  /** 是否支持桌面窗口控制（最小化/最大化/红绿灯） */
+  windowControls: boolean
+  /** 是否支持多窗口 */
+  multiWindow: boolean
+  /** 是否支持应用内自动更新 */
+  autoUpdate: boolean
+  /** 是否支持系统托盘 / 程序坞关闭行为设置 */
+  tray: boolean
+  /** 是否支持在系统文件管理器中显示 */
+  revealInFileManager: boolean
+  /** 是否支持本地字体枚举 */
+  systemFonts: boolean
+}
+
+export const DESKTOP_CAPABILITIES: RuntimeCapabilities = {
+  runtime: 'desktop',
+  acp: true,
+  windowControls: true,
+  multiWindow: true,
+  autoUpdate: true,
+  tray: true,
+  revealInFileManager: true,
+  systemFonts: true
+}
+
+export const WEB_CAPABILITIES: RuntimeCapabilities = {
+  runtime: 'web',
+  acp: false,
+  windowControls: false,
+  multiWindow: false,
+  autoUpdate: false,
+  tray: false,
+  revealInFileManager: false,
+  systemFonts: false
 }
 
 export interface AiConfig {
@@ -763,6 +855,8 @@ export interface MarkGoApi {
     onEvent(cb: (e: AgentEvent) => void): () => void
   }
   platform: string
+  /** 运行时能力声明（缺省按桌面端能力处理） */
+  capabilities?: RuntimeCapabilities
   app: {
     info(): Promise<AppInfo>
     /** 启动时取走待打开的文件（从桌面等外部打开 MarkGo 时） */
@@ -795,4 +889,22 @@ export interface MarkGoApi {
   onOpenPath(cb: (path: string) => void): () => void
   /** 从托盘 / 程序坞菜单打开最近的文件夹 */
   onOpenWorkspace(cb: (dir: string) => void): () => void
+  /** Web 服务端文件树变更广播（小团队实时同步侧栏） */
+  onWorkspaceChanged?(cb: () => void): () => void
+  /** Web 鉴权模式下的当前用户与登出操作 */
+  auth?: {
+    authEnabled: boolean
+    user: string
+    displayName?: string
+    role: 'admin' | 'member'
+    logout(): Promise<void>
+  }
+  /** Web 服务端团队成员管理（仅 Web 模式提供） */
+  users?: {
+    list(): Promise<TeamUser[]>
+    create(input: TeamUserCreate): Promise<TeamUser>
+    update(username: string, patch: TeamUserPatch): Promise<TeamUser>
+    remove(username: string): Promise<void>
+    changePassword(oldPassword: string, newPassword: string): Promise<void>
+  }
 }

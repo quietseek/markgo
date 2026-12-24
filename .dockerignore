@@ -1,0 +1,15 @@
+.git
+.github
+.task
+bin
+build
+site
+scripts
+notes
+data
+frontend/node_modules
+frontend/dist
+*.dmg
+*.exe
+*.deb
+.DS_Store

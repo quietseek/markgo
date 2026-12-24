@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, FileCode, FileOutput, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
-import { MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type WriteProposal, type UpdateCheck } from '@shared/types'
+import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -637,6 +637,25 @@ export function App() {
     setUpdate({ checking: false, result })
     return result
   }, [])
+  useEffect(() => {
+    if (!api.onWorkspaceChanged) return
+    return api.onWorkspaceChanged(() => {
+      void refreshTree()
+    })
+  }, [refreshTree])
+
+  useEffect(() => {
+    if ((api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web') return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveState !== 'saved') {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [saveState])
+
   // 启动后静默检查，之后每六小时检查；后端在多窗口间共享缓存。
   const autoCheckUpdate = settings?.autoCheckUpdate
   useEffect(() => {
@@ -644,7 +663,7 @@ export function App() {
     return api.backup.onStatus((s) => s && setBackupStatus(s))
   }, [])
   useEffect(() => {
-    if (!autoCheckUpdate) return
+    if (!autoCheckUpdate || !(api.capabilities ?? DESKTOP_CAPABILITIES).autoUpdate) return
     const run = async () => {
       const r = await checkUpdate(false)
       if (r.ok && r.hasUpdate)
@@ -742,13 +761,20 @@ export function App() {
     el.textContent = editorThemeCss
   }, [editorThemeCss])
 
+  useEffect(() => {
+    if ((api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' || !doc) return
+    document.title = `${documentLabel(doc)} · MarkGo`
+  }, [doc])
+
   if (!settings || !doc) return <div className="app-loading" />
 
+  const caps = api.capabilities ?? DESKTOP_CAPABILITIES
+  const isWeb = caps.runtime === 'web'
   const title = documentLabel(doc)
   const showSidebar = settings.showSidebar && !focusMode
   const showAgent = settings.showAgent && !focusMode && !doc.isExample
-  // 所选按钮样式与平台原生一致时由系统绘制，否则自绘（自绘按钮的样式与位置即时生效）
-  const customControls = api.window.nativeControls
+  // 所选按钮样式与平台原生一致时由系统绘制，否则自绘（自绘按钮的样式与位置即时生效）；Web 模式不绘制桌面窗口控制按钮
+  const customControls = !caps.windowControls || api.window.nativeControls
     ? null
     : settings.windowControls === 'classic'
       ? 'classic'
@@ -757,42 +783,48 @@ export function App() {
         : 'traffic-right'
 
   return (
-    <div className={`app ${isMac ? 'mac' : 'win'} ctl-${customControls ? 'custom' : 'native'}${focusMode ? ' focus' : ''}`}>
-      <header
-        className="titlebar"
-        onDoubleClick={(event) => {
-          if (event.button !== 0 || (event.target as Element).closest('button, input, a, select, textarea, [role="button"]')) return
-          api.window.toggleFullscreen()
-        }}
-      >
-        <div className="titlebar-left">
-          {customControls === 'traffic-left' && <WindowControls variant="traffic" />}
-          <button
-            className={`icon-btn${showSidebar ? ' on' : ''}`}
-            title="侧边栏 ⌘\"
-            onClick={() => handlers.current['toggle-sidebar']()}
-          >
-            <PanelLeft size={17} />
-          </button>
-          <button className="icon-btn" title={isMac ? '新建窗口 ⇧⌘N' : '新建窗口 Ctrl+Shift+N'} onClick={() => void api.window.newWindow()}>
-            <AppWindow size={17} />
-          </button>
-        </div>
-        <div className="titlebar-title">
-          <span className="doc-title" title={doc.isScratch ? undefined : doc.path}>
-            {title}
-          </span>
-          <span className={`save-dot ${saveState}`} title={{ saved: '已保存', saving: '保存中', unsaved: '未保存' }[saveState]} />
-        </div>
-        <div className="titlebar-right">
-          {customControls === 'classic' && <WindowControls variant="classic" />}
-          {customControls === 'traffic-right' && <WindowControls variant="traffic" side="right" />}
-        </div>
-      </header>
+    <div className={`app ${isMac ? 'mac' : 'win'} ctl-${customControls ? 'custom' : 'native'}${isWeb ? ' web' : ''}${focusMode ? ' focus' : ''}`}>
+      {!isWeb && (
+        <header
+          className="titlebar"
+          onDoubleClick={(event) => {
+            if (!caps.windowControls) return
+            if (event.button !== 0 || (event.target as Element).closest('button, input, a, select, textarea, [role="button"]')) return
+            api.window.toggleFullscreen()
+          }}
+        >
+          <div className="titlebar-left">
+            {customControls === 'traffic-left' && <WindowControls variant="traffic" />}
+            <button
+              className={`icon-btn${showSidebar ? ' on' : ''}`}
+              title="侧边栏 ⌘\"
+              onClick={() => handlers.current['toggle-sidebar']()}
+            >
+              <PanelLeft size={17} />
+            </button>
+            {caps.multiWindow && (
+              <button className="icon-btn" title={isMac ? '新建窗口 ⇧⌘N' : '新建窗口 Ctrl+Shift+N'} onClick={() => void api.window.newWindow()}>
+                <AppWindow size={17} />
+              </button>
+            )}
+          </div>
+          <div className="titlebar-title">
+            <span className="doc-title" title={doc.isScratch ? undefined : doc.path}>
+              {title}
+            </span>
+            <span className={`save-dot ${saveState}`} title={{ saved: '已保存', saving: '保存中', unsaved: '未保存' }[saveState]} />
+          </div>
+          <div className="titlebar-right">
+            {customControls === 'classic' && <WindowControls variant="classic" />}
+            {customControls === 'traffic-right' && <WindowControls variant="traffic" side="right" />}
+          </div>
+        </header>
+      )}
 
       <div className="workbench">
         {showSidebar && (
           <Sidebar
+            onToggleSidebar={isWeb ? () => handlers.current['toggle-sidebar']() : undefined}
             tab={sidebarTab}
             onTab={setSidebarTab}
             workspace={settings.lastWorkspace}
@@ -840,7 +872,32 @@ export function App() {
           data-custom-code={settings.editorCodeFont?.trim() ? '' : undefined}
           style={typographyStyle(settings, !editorThemeKey && !typora)}
         >
-          {settings.showDocumentTabs && !focusMode && <DocumentTabs tabs={tabs} activePath={doc.path} dirty={saveState !== 'saved'} onSelect={selectTab} onClose={closeTab} />}
+          {settings.showDocumentTabs && !focusMode ? (
+            isWeb && !showSidebar ? (
+              <div className="web-tabs-bar">
+                <button
+                  className="icon-btn web-sidebar-btn"
+                  title="展开侧边栏 ⌘\"
+                  onClick={() => handlers.current['toggle-sidebar']()}
+                >
+                  <PanelLeft size={16} />
+                </button>
+                <DocumentTabs tabs={tabs} activePath={doc.path} dirty={saveState !== 'saved'} onSelect={selectTab} onClose={closeTab} />
+              </div>
+            ) : (
+              <DocumentTabs tabs={tabs} activePath={doc.path} dirty={saveState !== 'saved'} onSelect={selectTab} onClose={closeTab} />
+            )
+          ) : (
+            isWeb && !showSidebar && !focusMode && (
+              <button
+                className="icon-btn web-sidebar-float"
+                title="展开侧边栏 ⌘\"
+                onClick={() => handlers.current['toggle-sidebar']()}
+              >
+                <PanelLeft size={16} />
+              </button>
+            )
+          )}
           {proposal && (
             <DiffReview
               key={proposal.requestId}
@@ -888,7 +945,7 @@ export function App() {
             <span>{words.toLocaleString()} 字</span>
             {sourceMode ? <span>Markdown 源码</span> : <LayoutControls settings={settings} onChange={updateSettings} />}
             <EditorWidthSwitch value={settings.editorWidth} onChange={(editorWidth) => updateSettings({ editorWidth })} />
-            <ImageModeSwitch value={settings.imageUploadMode} onChange={(imageUploadMode) => updateSettings({ imageUploadMode })} />
+            {!isWeb && <ImageModeSwitch value={settings.imageUploadMode} onChange={(imageUploadMode) => updateSettings({ imageUploadMode })} />}
             <span className="grow" />
             <span className="muted" title={doc.path}>
               {doc.isExample ? '示例文档 · 另存为后可编辑' : doc.isScratch ? '草稿自动保存在应用数据目录 · ⌘S 另存为' : { saved: '已保存', saving: '保存中…', unsaved: '编辑中' }[saveState]}

@@ -1,0 +1,29 @@
+services:
+  markgo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 使用 mirror.gcr.io 镜像加速（可按需改回默认 Docker Hub 或其他镜像源）
+        NODE_IMAGE: mirror.gcr.io/library/node:22-alpine
+        GO_IMAGE: mirror.gcr.io/library/golang:1.26-alpine
+        RUNTIME_IMAGE: mirror.gcr.io/library/alpine:3.21
+        # 如需支持 Word / EPUB 等 Pandoc 格式导出，改为 1
+        INSTALL_PANDOC: "0"
+    container_name: markgo
+    ports:
+      - "8080:8080"
+    environment:
+      # 首次启动时初始化管理员账号（持久化到 /data/users.json，后续可直接在「设置 → 团队成员」中增删管理成员）
+      # 留空则以免费/免登模式启动，也可进入网页后在「设置 → 团队成员」一键创建管理员开启鉴权
+      # MARKGO_ADMIN_USER: "admin"
+      # MARKGO_ADMIN_PASSWORD: "change-me"
+      # 密钥种子：用于加密 settings.json 中的 API Key / AppSecret 与签发登录 Cookie（留空则自动生成到 /data/.master.key）
+      # MARKGO_SECRET_KEY: "replace-with-random-secret"
+      TZ: Asia/Shanghai
+    volumes:
+      # 笔记库目录：可直接与 Git / Syncthing / 桌面端 MarkGo 共用
+      - ./notes:/workspace
+      # 应用数据目录：settings.json、history.db、导入的主题与加密主密钥
+      - ./data:/data
+    restart: unless-stopped

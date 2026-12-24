@@ -42,6 +42,16 @@ type Conversation struct {
 	UpdatedAt        string `json:"updatedAt"`
 }
 
+type Message struct {
+	ID             int64  `json:"id"`
+	ConversationID string `json:"conversationId"`
+	Role           string `json:"role"`
+	Content        string `json:"content"`
+	Thought        string `json:"thought,omitempty"`
+	Selection      string `json:"selection,omitempty"`
+	CreatedAt      string `json:"createdAt"`
+}
+
 func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -53,7 +63,7 @@ func Open(path string) (*Store, error) {
 	// A single shared connection keeps transactions and connection-scoped pragmas simple.
 	db.SetMaxOpenConns(1)
 	var version int
-	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version > 1 {
+	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version > 2 {
 		db.Close()
 		if err != nil {
 			return nil, err
@@ -73,10 +83,20 @@ CREATE TABLE IF NOT EXISTS conversations (
  title TEXT NOT NULL, agent_id TEXT NOT NULL, session_id TEXT, working_directory TEXT NOT NULL,
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS messages (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+ role TEXT NOT NULL,
+ content TEXT NOT NULL,
+ thought TEXT NOT NULL DEFAULT '',
+ selection TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS conversations_document_updated ON conversations(document_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS messages_conversation_id ON messages(conversation_id, id ASC);
 CREATE INDEX IF NOT EXISTS documents_category ON documents(category);
 CREATE INDEX IF NOT EXISTS documents_status ON documents(status);
-PRAGMA user_version=1;`)
+PRAGMA user_version=2;`)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -246,6 +266,33 @@ func (s *Store) BindConversation(id, documentID string) error {
 func (s *Store) DeleteConversation(id string) error {
 	_, err := s.db.Exec(`DELETE FROM conversations WHERE id=?`, id)
 	return err
+}
+
+func (s *Store) AppendMessage(conversationID, role, content, thought, selection string) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.Exec(`INSERT INTO messages(conversation_id,role,content,thought,selection,created_at) VALUES(?,?,?,?,?,?)`,
+		conversationID, role, content, thought, selection, now)
+	if err == nil {
+		_, _ = s.db.Exec(`UPDATE conversations SET updated_at=? WHERE id=?`, now, conversationID)
+	}
+	return err
+}
+
+func (s *Store) Messages(conversationID string) ([]Message, error) {
+	rows, err := s.db.Query(`SELECT id,conversation_id,role,content,thought,selection,created_at FROM messages WHERE conversation_id=? ORDER BY id ASC`, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Message{}
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Thought, &m.Selection, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, m)
+	}
+	return result, rows.Err()
 }
 
 // Keep session references when a file is deleted, but don't attach them to a
