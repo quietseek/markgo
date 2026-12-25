@@ -5,17 +5,20 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -23,10 +26,15 @@ const (
 	roleMember = "member"
 )
 
-var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{2,32}$`)
+var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]{2,}$`)
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
 
 type storedUser struct {
-	Username     string `json:"username"`
+	Email        string `json:"email"`
+	Username     string `json:"username,omitempty"` // 兼容旧版 users.json 迁移
 	DisplayName  string `json:"displayName,omitempty"`
 	Role         string `json:"role"`
 	Disabled     bool   `json:"disabled,omitempty"`
@@ -37,7 +45,7 @@ type storedUser struct {
 
 // PublicUser 返回给前端的用户视图（不包含密码哈希）
 type PublicUser struct {
-	Username    string `json:"username"`
+	Email       string `json:"email"`
 	DisplayName string `json:"displayName,omitempty"`
 	Role        string `json:"role"`
 	Disabled    bool   `json:"disabled"`
@@ -47,7 +55,7 @@ type PublicUser struct {
 
 func (u storedUser) public() PublicUser {
 	return PublicUser{
-		Username:    u.Username,
+		Email:       u.Email,
 		DisplayName: u.DisplayName,
 		Role:        u.Role,
 		Disabled:    u.Disabled,
@@ -57,122 +65,161 @@ func (u storedUser) public() PublicUser {
 }
 
 type userStore struct {
-	mu    sync.RWMutex
-	file  string
-	users map[string]storedUser
+	mu sync.Mutex
+	db *sql.DB
 }
 
 func newUserStore(dataDir string) (*userStore, error) {
-	s := &userStore{
-		file:  filepath.Join(dataDir, "users.json"),
-		users: make(map[string]storedUser),
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
 	}
-	if err := s.load(); err != nil {
+	dbPath := filepath.Join(dataDir, "users.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+
+	_, err = db.Exec(`
+PRAGMA busy_timeout=5000;
+PRAGMA foreign_keys=ON;
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS users (
+	email         TEXT PRIMARY KEY NOT NULL,
+	display_name  TEXT NOT NULL DEFAULT '',
+	role          TEXT NOT NULL DEFAULT 'member',
+	disabled      INTEGER NOT NULL DEFAULT 0,
+	password_hash TEXT NOT NULL,
+	created_at    TEXT NOT NULL,
+	updated_at    TEXT NOT NULL
+);
+`)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	s := &userStore{db: db}
+	if err := s.migrateLegacyJSON(filepath.Join(dataDir, "users.json")); err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *userStore) load() error {
-	raw, err := os.ReadFile(s.file)
+func (s *userStore) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+// migrateLegacyJSON 若存在旧版 users.json 且数据库尚无记录，则自动迁移入库并备份旧文件
+func (s *userStore) migrateLegacyJSON(jsonPath string) error {
+	raw, err := os.ReadFile(jsonPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
+	if s.hasUsers() {
+		return nil
+	}
 	var list []storedUser
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return err
+		return fmt.Errorf("解析旧版 users.json 失败: %w", err)
 	}
+	migrated := 0
 	for _, u := range list {
-		if u.Username == "" {
+		email := normalizeEmail(u.Email)
+		if email == "" {
+			email = normalizeEmail(u.Username)
+		}
+		if email == "" || u.PasswordHash == "" {
 			continue
 		}
 		if u.Role != roleAdmin {
 			u.Role = roleMember
 		}
-		s.users[u.Username] = u
+		now := time.Now().UTC().Format(time.RFC3339)
+		if u.CreatedAt == "" {
+			u.CreatedAt = now
+		}
+		if u.UpdatedAt == "" {
+			u.UpdatedAt = now
+		}
+		disabledInt := 0
+		if u.Disabled {
+			disabledInt = 1
+		}
+		_, err := s.db.Exec(
+			`INSERT OR IGNORE INTO users (email, display_name, role, disabled, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			email, strings.TrimSpace(u.DisplayName), u.Role, disabledInt, u.PasswordHash, u.CreatedAt, u.UpdatedAt,
+		)
+		if err != nil {
+			return err
+		}
+		migrated++
 	}
+	if migrated > 0 {
+		log.Printf("[AUTH] migrated %d user(s) from users.json to users.db", migrated)
+	}
+	_ = os.Rename(jsonPath, jsonPath+".migrated")
 	return nil
 }
 
-func (s *userStore) saveLocked() error {
-	list := make([]storedUser, 0, len(s.users))
-	for _, u := range s.users {
-		list = append(list, u)
-	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].Role != list[j].Role {
-			return list[i].Role == roleAdmin
-		}
-		return list[i].Username < list[j].Username
-	})
-	raw, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
-		return err
-	}
-	tmp := s.file + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.file)
-}
-
 // bootstrapFromEnv 仅在尚未初始化任何用户时，从环境变量导入初始管理员或团队成员
-func (s *userStore) bootstrapFromEnv(adminUser, adminPass, singlePass, legacyUsers string) error {
+func (s *userStore) bootstrapFromEnv(adminEmail, adminPass, singlePass, legacyUsers string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.users) > 0 {
+	if s.countLocked() > 0 {
 		return nil
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	added := false
+	added := 0
 
-	add := func(username, displayName, password, role string) error {
-		username = strings.TrimSpace(username)
-		if !usernameRe.MatchString(username) || password == "" {
+	add := func(email, displayName, password, role string) error {
+		email = normalizeEmail(email)
+		if !emailRe.MatchString(email) {
+			return fmt.Errorf("无效的邮箱地址: %q", email)
+		}
+		if password == "" {
 			return nil
 		}
 		hash, err := hashPassword(password)
 		if err != nil {
 			return err
 		}
-		s.users[username] = storedUser{
-			Username:     username,
-			DisplayName:  strings.TrimSpace(displayName),
-			Role:         role,
-			PasswordHash: hash,
-			CreatedAt:    now,
-			UpdatedAt:    now,
+		_, err = s.db.Exec(
+			`INSERT OR IGNORE INTO users (email, display_name, role, disabled, password_hash, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)`,
+			email, strings.TrimSpace(displayName), role, hash, now, now,
+		)
+		if err != nil {
+			return err
 		}
-		added = true
+		added++
 		return nil
 	}
 
 	if adminPass == "" && singlePass != "" {
 		adminPass = singlePass
 	}
-	if adminPass != "" {
-		if adminUser == "" {
-			adminUser = "admin"
-		}
-		if err := add(adminUser, "管理员", adminPass, roleAdmin); err != nil {
+	if adminPass != "" && strings.TrimSpace(adminEmail) != "" {
+		if err := add(adminEmail, "管理员", adminPass, roleAdmin); err != nil {
 			return err
 		}
+		log.Printf("[AUTH] bootstrapped admin from env email=%s", normalizeEmail(adminEmail))
 	}
 
-	first := !added
+	first := added == 0
 	for _, pair := range strings.Split(legacyUsers, ",") {
 		pair = strings.TrimSpace(pair)
 		if pair == "" {
 			continue
 		}
-		u, p, ok := strings.Cut(pair, ":")
+		email, p, ok := strings.Cut(pair, ":")
 		if !ok {
 			continue
 		}
@@ -181,73 +228,80 @@ func (s *userStore) bootstrapFromEnv(adminUser, adminPass, singlePass, legacyUse
 			role = roleAdmin
 			first = false
 		}
-		if err := add(u, u, strings.TrimSpace(p), role); err != nil {
+		if err := add(email, "", strings.TrimSpace(p), role); err != nil {
 			return err
 		}
-	}
-
-	if added {
-		return s.saveLocked()
 	}
 	return nil
 }
 
-func (s *userStore) hasUsers() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.users) > 0
+func (s *userStore) countLocked() int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n)
+	return n
 }
 
-func (s *userStore) get(username string) (storedUser, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	u, ok := s.users[username]
-	return u, ok
+func (s *userStore) hasUsers() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.countLocked() > 0
+}
+
+func scanUser(scanner interface{ Scan(dest ...any) error }) (storedUser, error) {
+	var u storedUser
+	var disabledInt int
+	err := scanner.Scan(&u.Email, &u.DisplayName, &u.Role, &disabledInt, &u.PasswordHash, &u.CreatedAt, &u.UpdatedAt)
+	u.Disabled = disabledInt != 0
+	return u, err
+}
+
+func (s *userStore) getLocked(email string) (storedUser, bool) {
+	row := s.db.QueryRow(
+		`SELECT email, display_name, role, disabled, password_hash, created_at, updated_at FROM users WHERE email = ?`,
+		normalizeEmail(email),
+	)
+	u, err := scanUser(row)
+	if err != nil {
+		return storedUser{}, false
+	}
+	return u, true
+}
+
+func (s *userStore) get(email string) (storedUser, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.getLocked(email)
 }
 
 func (s *userStore) list() []PublicUser {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]PublicUser, 0, len(s.users))
-	for _, u := range s.users {
-		out = append(out, u.public())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`
+		SELECT email, display_name, role, disabled, password_hash, created_at, updated_at
+		FROM users
+		ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, email ASC
+	`)
+	if err != nil {
+		return []PublicUser{}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Role != out[j].Role {
-			return out[i].Role == roleAdmin
+	defer rows.Close()
+	out := make([]PublicUser, 0)
+	for rows.Next() {
+		if u, err := scanUser(rows); err == nil {
+			out = append(out, u.public())
 		}
-		return out[i].Username < out[j].Username
-	})
+	}
 	return out
 }
 
-func (s *userStore) authenticate(username, password string) (PublicUser, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	username = strings.TrimSpace(username)
-	// 单用户便捷登录：若未填用户名且系统里只有一个启用中的账号，自动匹配该账号
-	if username == "" {
-		var only *storedUser
-		for _, u := range s.users {
-			if u.Disabled {
-				continue
-			}
-			if only != nil {
-				return PublicUser{}, false
-			}
-			cp := u
-			only = &cp
-		}
-		if only == nil {
-			return PublicUser{}, false
-		}
-		if verifyPassword(only.PasswordHash, password) {
-			return only.public(), true
-		}
+func (s *userStore) authenticate(email, password string) (PublicUser, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	email = normalizeEmail(email)
+	if email == "" || password == "" {
 		return PublicUser{}, false
 	}
-
-	u, ok := s.users[username]
+	u, ok := s.getLocked(email)
 	if !ok || u.Disabled {
 		return PublicUser{}, false
 	}
@@ -257,10 +311,10 @@ func (s *userStore) authenticate(username, password string) (PublicUser, bool) {
 	return u.public(), true
 }
 
-func (s *userStore) create(username, displayName, password, role string) (PublicUser, error) {
-	username = strings.TrimSpace(username)
-	if !usernameRe.MatchString(username) {
-		return PublicUser{}, errors.New("用户名需为 2-32 位字母、数字、点、下划线或短横线")
+func (s *userStore) create(email, displayName, password, role string) (PublicUser, error) {
+	email = normalizeEmail(email)
+	if !emailRe.MatchString(email) {
+		return PublicUser{}, errors.New("请输入有效的邮箱地址")
 	}
 	if len(password) < 6 {
 		return PublicUser{}, errors.New("密码长度至少为 6 位")
@@ -271,11 +325,11 @@ func (s *userStore) create(username, displayName, password, role string) (Public
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.users[username]; exists {
-		return PublicUser{}, fmt.Errorf("用户名 %q 已存在", username)
+	if _, exists := s.getLocked(email); exists {
+		return PublicUser{}, fmt.Errorf("邮箱 %q 已注册", email)
 	}
 	// 首个创建的账号强制为管理员
-	if len(s.users) == 0 {
+	if s.countLocked() == 0 {
 		role = roleAdmin
 	}
 	hash, err := hashPassword(password)
@@ -284,16 +338,18 @@ func (s *userStore) create(username, displayName, password, role string) (Public
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	u := storedUser{
-		Username:     username,
+		Email:        email,
 		DisplayName:  strings.TrimSpace(displayName),
 		Role:         role,
 		PasswordHash: hash,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	s.users[username] = u
-	if err := s.saveLocked(); err != nil {
-		delete(s.users, username)
+	_, err = s.db.Exec(
+		`INSERT INTO users (email, display_name, role, disabled, password_hash, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?)`,
+		u.Email, u.DisplayName, u.Role, u.PasswordHash, u.CreatedAt, u.UpdatedAt,
+	)
+	if err != nil {
 		return PublicUser{}, err
 	}
 	return u.public(), nil
@@ -307,22 +363,19 @@ type userPatch struct {
 }
 
 func (s *userStore) activeAdminsLocked(exclude string) int {
-	n := 0
-	for name, u := range s.users {
-		if name == exclude {
-			continue
-		}
-		if u.Role == roleAdmin && !u.Disabled {
-			n++
-		}
-	}
+	var n int
+	_ = s.db.QueryRow(
+		`SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0 AND email != ?`,
+		normalizeEmail(exclude),
+	).Scan(&n)
 	return n
 }
 
-func (s *userStore) update(username string, patch userPatch) (PublicUser, error) {
+func (s *userStore) update(email string, patch userPatch) (PublicUser, error) {
+	email = normalizeEmail(email)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, ok := s.users[username]
+	u, ok := s.getLocked(email)
 	if !ok {
 		return PublicUser{}, errors.New("用户不存在")
 	}
@@ -340,7 +393,7 @@ func (s *userStore) update(username string, patch userPatch) (PublicUser, error)
 		next.Disabled = *patch.Disabled
 	}
 	// 保护：不能把最后一个可用管理员降级或禁用
-	if (next.Role != roleAdmin || next.Disabled) && s.activeAdminsLocked(username) == 0 {
+	if (next.Role != roleAdmin || next.Disabled) && s.activeAdminsLocked(email) == 0 {
 		return PublicUser{}, errors.New("系统至少需要保留一名启用中的管理员")
 	}
 	if patch.Password != nil && *patch.Password != "" {
@@ -354,21 +407,28 @@ func (s *userStore) update(username string, patch userPatch) (PublicUser, error)
 		next.PasswordHash = hash
 	}
 	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	s.users[username] = next
-	if err := s.saveLocked(); err != nil {
-		s.users[username] = u
+	disabledInt := 0
+	if next.Disabled {
+		disabledInt = 1
+	}
+	_, err := s.db.Exec(
+		`UPDATE users SET display_name = ?, role = ?, disabled = ?, password_hash = ?, updated_at = ? WHERE email = ?`,
+		next.DisplayName, next.Role, disabledInt, next.PasswordHash, next.UpdatedAt, email,
+	)
+	if err != nil {
 		return PublicUser{}, err
 	}
 	return next.public(), nil
 }
 
-func (s *userStore) changePassword(username, oldPassword, newPassword string) error {
+func (s *userStore) changePassword(email, oldPassword, newPassword string) error {
+	email = normalizeEmail(email)
 	if len(newPassword) < 6 {
 		return errors.New("新密码长度至少为 6 位")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, ok := s.users[username]
+	u, ok := s.getLocked(email)
 	if !ok || u.Disabled {
 		return errors.New("账号不可用")
 	}
@@ -379,36 +439,31 @@ func (s *userStore) changePassword(username, oldPassword, newPassword string) er
 	if err != nil {
 		return err
 	}
-	prev := u
-	u.PasswordHash = hash
-	u.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	s.users[username] = u
-	if err := s.saveLocked(); err != nil {
-		s.users[username] = prev
-		return err
-	}
-	return nil
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err = s.db.Exec(
+		`UPDATE users SET password_hash = ?, updated_at = ? WHERE email = ?`,
+		hash, now, email,
+	)
+	return err
 }
 
 func (s *userStore) remove(actor, target string) error {
+	actor = normalizeEmail(actor)
+	target = normalizeEmail(target)
 	if actor == target {
 		return errors.New("不能删除当前登录的账号")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, ok := s.users[target]
+	u, ok := s.getLocked(target)
 	if !ok {
 		return errors.New("用户不存在")
 	}
 	if u.Role == roleAdmin && !u.Disabled && s.activeAdminsLocked(target) == 0 {
 		return errors.New("系统至少需要保留一名启用中的管理员")
 	}
-	delete(s.users, target)
-	if err := s.saveLocked(); err != nil {
-		s.users[target] = u
-		return err
-	}
-	return nil
+	_, err := s.db.Exec(`DELETE FROM users WHERE email = ?`, target)
+	return err
 }
 
 func hashPassword(password string) (string, error) {

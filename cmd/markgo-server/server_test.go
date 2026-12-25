@@ -52,7 +52,8 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newUserStore: %v", err)
 	}
-	if err := users.bootstrapFromEnv("", "", "", "alice:pass123"); err != nil {
+	defer users.Close()
+	if err := users.bootstrapFromEnv("", "", "", "alice@example.com:pass123"); err != nil {
 		t.Fatalf("bootstrapFromEnv: %v", err)
 	}
 	auth := newAuthManager(users, "test-secret")
@@ -63,7 +64,7 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 	defer ts.Close()
 
 	// 1. 未登录调用 RPC 应返回 401
-	resp, err := http.Post(ts.URL+"/api/rpc/GetSettings", "application/json", bytes.NewBufferString(`{"args":[]}`))
+	resp, err := http.Post(ts.URL+"/api/rpc/settings/get", "application/json", bytes.NewBufferString(`{"args":[]}`))
 	if err != nil {
 		t.Fatalf("post rpc: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 	}
 
 	// 2. 登录获取 Cookie
-	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewBufferString(`{"username":"alice","password":"pass123"}`))
+	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewBufferString(`{"email":"alice@example.com","password":"pass123"}`))
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
@@ -106,16 +107,16 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 	}
 
 	notePath := filepath.Join(jail.workspace, "hello.md")
-	if out := callRPC("WriteFile", notePath, "# Hello Web"); out["ok"] != true {
-		t.Fatalf("WriteFile failed: %+v", out)
+	if out := callRPC("fs/write", notePath, "# Hello Web"); out["ok"] != true {
+		t.Fatalf("fs/write failed: %+v", out)
 	}
-	out := callRPC("ReadFile", notePath)
+	out := callRPC("fs/read", notePath)
 	if out["ok"] != true || out["data"] != "# Hello Web" {
-		t.Fatalf("ReadFile mismatch: %+v", out)
+		t.Fatalf("fs/read mismatch: %+v", out)
 	}
 	// 4. 越权读取应失败
-	if escape := callRPC("ReadFile", "/etc/passwd"); escape["ok"] != false {
-		t.Fatalf("expected escape ReadFile to fail, got: %+v", escape)
+	if escape := callRPC("fs/read", "/etc/passwd"); escape["ok"] != false {
+		t.Fatalf("expected escape fs/read to fail, got: %+v", escape)
 	}
 }
 
@@ -132,6 +133,7 @@ func TestOptimisticLockDetectsConflict(t *testing.T) {
 	}
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("k", ""))
 	users, _ := newUserStore(jail.dataDir)
+	defer users.Close()
 	auth := newAuthManager(users, "k")
 	srv := newWebServer(jail, store, auth, static)
 	defer srv.shutdown()
@@ -149,28 +151,28 @@ func TestOptimisticLockDetectsConflict(t *testing.T) {
 	}
 
 	// Alice 和 Bob 同时打开 v1
-	if _, err := callAs("alice", "ReadFile", note); err != nil {
+	if _, err := callAs("alice", "fs/read", note); err != nil {
 		t.Fatalf("alice read: %v", err)
 	}
-	if _, err := callAs("bob", "ReadFile", note); err != nil {
+	if _, err := callAs("bob", "fs/read", note); err != nil {
 		t.Fatalf("bob read: %v", err)
 	}
 
 	// Alice 先保存 v2
-	if _, err := callAs("alice", "WriteFile", note, "v2-by-alice"); err != nil {
+	if _, err := callAs("alice", "fs/write", note, "v2-by-alice"); err != nil {
 		t.Fatalf("alice write: %v", err)
 	}
 
 	// Bob 基于旧版 v1 尝试保存，应触发冲突拦截
-	if _, err := callAs("bob", "WriteFile", note, "v2-by-bob"); err == nil {
+	if _, err := callAs("bob", "fs/write", note, "v2-by-bob"); err == nil {
 		t.Fatalf("expected conflict error when bob writes stale version")
 	}
 
 	// Bob 重新读取后再保存应成功
-	if _, err := callAs("bob", "ReadFile", note); err != nil {
+	if _, err := callAs("bob", "fs/read", note); err != nil {
 		t.Fatalf("bob re-read: %v", err)
 	}
-	if _, err := callAs("bob", "WriteFile", note, "v3-by-bob"); err != nil {
+	if _, err := callAs("bob", "fs/write", note, "v3-by-bob"); err != nil {
 		t.Fatalf("bob write after refresh: %v", err)
 	}
 }
@@ -187,6 +189,7 @@ func TestUserManagementRBAC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newUserStore: %v", err)
 	}
+	defer users.Close()
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("s", ""))
 	auth := newAuthManager(users, "s")
 	srv := newWebServer(jail, store, auth, static)
@@ -217,7 +220,7 @@ func TestUserManagementRBAC(t *testing.T) {
 
 	// 1. 初始免登模式下创建首个管理员，应自动签发管理员会话 Cookie 并开启鉴权
 	resp, out := doReq(http.MethodPost, "/api/users", nil, map[string]any{
-		"username":    "admin",
+		"email":       "admin@example.com",
 		"displayName": "团队管理员",
 		"password":    "admin123",
 		"role":        "admin",
@@ -232,7 +235,7 @@ func TestUserManagementRBAC(t *testing.T) {
 
 	// 2. 管理员创建普通成员 bob
 	resp, out = doReq(http.MethodPost, "/api/users", adminCookies, map[string]any{
-		"username":    "bob",
+		"email":       "bob@example.com",
 		"displayName": "Bob",
 		"password":    "bob12345",
 		"role":        "member",
@@ -243,7 +246,7 @@ func TestUserManagementRBAC(t *testing.T) {
 
 	// 3. bob 登录，不能列出或删除用户（403）
 	bobLogin, _ := doReq(http.MethodPost, "/api/auth/login", nil, map[string]any{
-		"username": "bob",
+		"email":    "bob@example.com",
 		"password": "bob12345",
 	})
 	bobCookies := bobLogin.Cookies()
@@ -262,19 +265,19 @@ func TestUserManagementRBAC(t *testing.T) {
 	}
 
 	// 5. 管理员禁用 bob，bob 的已有 Cookie 立即失效（401）
-	resp, out = doReq(http.MethodPatch, "/api/users/bob", adminCookies, map[string]any{
+	resp, out = doReq(http.MethodPatch, "/api/users/bob@example.com", adminCookies, map[string]any{
 		"disabled": true,
 	})
 	if resp.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("disable bob failed: %+v", out)
 	}
-	resp, _ = doReq(http.MethodPost, "/api/rpc/GetSettings", bobCookies, map[string]any{"args": []any{}})
+	resp, _ = doReq(http.MethodPost, "/api/rpc/settings/get", bobCookies, map[string]any{"args": []any{}})
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for disabled user, got %d", resp.StatusCode)
 	}
 
 	// 6. 不能删除或降级最后一个管理员
-	resp, out = doReq(http.MethodPatch, "/api/users/admin", adminCookies, map[string]any{
+	resp, out = doReq(http.MethodPatch, "/api/users/admin@example.com", adminCookies, map[string]any{
 		"role": "member",
 	})
 	if resp.StatusCode == http.StatusOK || out["ok"] == true {
@@ -282,7 +285,7 @@ func TestUserManagementRBAC(t *testing.T) {
 	}
 
 	// 7. 管理员删除 bob 成功
-	resp, out = doReq(http.MethodDelete, "/api/users/bob", adminCookies, nil)
+	resp, out = doReq(http.MethodDelete, "/api/users/bob@example.com", adminCookies, nil)
 	if resp.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("delete bob failed: %+v", out)
 	}

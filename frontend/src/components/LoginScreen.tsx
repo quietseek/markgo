@@ -2,21 +2,26 @@ import { useState, type FormEvent } from 'react'
 import { loginWeb } from '../bridge/web'
 
 export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!password.trim()) {
+    const normalizedEmail = email.trim()
+    if (!normalizedEmail) {
+      setError('请输入邮箱')
+      return
+    }
+    if (!password) {
       setError('请输入密码')
       return
     }
     setSubmitting(true)
     setError('')
     try {
-      const res = await loginWeb(username.trim(), password)
+      const res = await loginWeb(normalizedEmail, password)
       if (res.ok) {
         onSuccess()
       } else {
@@ -61,13 +66,15 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
           <p style={{ margin: '6px 0 0', fontSize: 13, opacity: 0.7 }}>登录以访问自托管工作区</p>
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-          <span>用户名（单密码模式可留空）</span>
+          <span>邮箱</span>
           <input
-            type="text"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="可选"
+            type="email"
+            autoComplete="email"
+            autoFocus
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
             style={{
               padding: '8px 10px',
               borderRadius: 6,
@@ -82,10 +89,10 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
           <input
             type="password"
             autoComplete="current-password"
-            autoFocus
+            required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="请输入访问密码"
+            placeholder="请输入密码"
             style={{
               padding: '8px 10px',
               borderRadius: 6,

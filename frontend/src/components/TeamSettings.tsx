@@ -15,7 +15,7 @@ export function TeamSettings() {
   const [loading, setLoading] = useState(false)
 
   // 新增成员 / 初始化管理员表单
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<'admin' | 'member'>('member')
@@ -46,14 +46,15 @@ export function TeamSettings() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
-    if (!username.trim() || !password) {
-      toast('请填写用户名和密码', 'error')
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail || !password) {
+      toast('请填写邮箱和密码', 'error')
       return
     }
     setSubmitting(true)
     try {
       await usersApi.create({
-        username: username.trim(),
+        email: normalizedEmail,
         displayName: displayName.trim() || undefined,
         password,
         role: authEnabled ? role : 'admin'
@@ -63,8 +64,8 @@ export function TeamSettings() {
         setTimeout(() => window.location.reload(), 600)
         return
       }
-      toast(`已添加成员「${username.trim()}」`, 'success')
-      setUsername('')
+      toast(`已添加成员「${normalizedEmail}」`, 'success')
+      setEmail('')
       setDisplayName('')
       setPassword('')
       setRole('member')
@@ -79,8 +80,8 @@ export function TeamSettings() {
   const handleToggleRole = async (u: TeamUser) => {
     const nextRole = u.role === 'admin' ? 'member' : 'admin'
     try {
-      await usersApi.update(u.username, { role: nextRole })
-      toast(`已将「${u.username}」设为${nextRole === 'admin' ? '管理员' : '普通成员'}`, 'success')
+      await usersApi.update(u.email, { role: nextRole })
+      toast(`已将「${u.email}」设为${nextRole === 'admin' ? '管理员' : '普通成员'}`, 'success')
       await reload()
     } catch (err) {
       toast((err as Error).message || '更新角色失败', 'error')
@@ -89,8 +90,8 @@ export function TeamSettings() {
 
   const handleToggleDisabled = async (u: TeamUser) => {
     try {
-      await usersApi.update(u.username, { disabled: !u.disabled })
-      toast(u.disabled ? `已重新启用「${u.username}」` : `已禁用「${u.username}」，其当前登录将立即失效`, 'success')
+      await usersApi.update(u.email, { disabled: !u.disabled })
+      toast(u.disabled ? `已重新启用「${u.email}」` : `已禁用「${u.email}」，其当前登录将立即失效`, 'success')
       await reload()
     } catch (err) {
       toast((err as Error).message || '操作失败', 'error')
@@ -98,11 +99,11 @@ export function TeamSettings() {
   }
 
   const handleResetPassword = async (u: TeamUser) => {
-    const next = window.prompt(`为「${u.username}」设置新密码（至少 6 位）：`)
+    const next = window.prompt(`为「${u.email}」设置新密码（至少 6 位）：`)
     if (!next) return
     try {
-      await usersApi.update(u.username, { password: next })
-      toast(`已重置「${u.username}」的密码`, 'success')
+      await usersApi.update(u.email, { password: next })
+      toast(`已重置「${u.email}」的密码`, 'success')
     } catch (err) {
       toast((err as Error).message || '重置密码失败', 'error')
     }
@@ -110,15 +111,15 @@ export function TeamSettings() {
 
   const handleDelete = async (u: TeamUser) => {
     const ok = await confirmDialog({
-      title: `删除成员「${u.username}」？`,
+      title: `删除成员「${u.email}」？`,
       message: '删除后该账号将无法继续登录，此操作不可撤销。',
       confirmText: '删除',
       danger: true
     })
     if (!ok) return
     try {
-      await usersApi.remove(u.username)
-      toast(`已删除成员「${u.username}」`, 'success')
+      await usersApi.remove(u.email)
+      toast(`已删除成员「${u.email}」`, 'success')
       await reload()
     } catch (err) {
       toast((err as Error).message || '删除失败', 'error')
@@ -150,11 +151,11 @@ export function TeamSettings() {
       <>
         <h4 className="settings-section">启用团队账号管理</h4>
         <p className="note" style={{ marginBottom: 14 }}>
-          当前工作区处于免登模式。创建首个管理员账号后，系统将自动启用登录鉴权，并支持添加和管理多位团队成员（账号持久化保存在容器的 <code>/data/users.json</code>）。
+          当前工作区处于免登模式。可通过环境变量 <code>MARKGO_ADMIN_EMAIL</code> / <code>MARKGO_ADMIN_PASSWORD</code> 初始化，或在此创建首个管理员账号以启用邮箱登录鉴权（账号持久化保存在容器的 <code>/data/users.db</code>）。
         </p>
         <form onSubmit={handleCreate} className="int-detail" style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
           <div className="row" style={{ gap: 8 }}>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="管理员用户名（如 admin）" />
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="管理员邮箱（如 admin@example.com）" />
             <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="显示昵称（可选）" />
           </div>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="登录密码（至少 6 位）" />
@@ -187,14 +188,14 @@ export function TeamSettings() {
           <div className="int-list" style={{ marginBottom: 16 }}>
             {loading && users.length === 0 && <p className="note">加载中…</p>}
             {users.map((u) => {
-              const isSelf = u.username === auth.user
+              const isSelf = u.email === (auth.email || auth.user)
               return (
-                <div key={u.username} className="int-card">
+                <div key={u.email} className="int-card">
                   <div className="int-row">
-                    <span className="int-avatar">{(u.displayName || u.username)[0]?.toUpperCase() || 'U'}</span>
+                    <span className="int-avatar">{(u.displayName || u.email)[0]?.toUpperCase() || 'U'}</span>
                     <div className="int-main">
                       <div className="int-name">
-                        {u.displayName ? `${u.displayName} (${u.username})` : u.username}
+                        {u.displayName ? `${u.displayName} (${u.email})` : u.email}
                         <span className={`int-badge${u.role === 'admin' ? ' ok' : ''}`}>{u.role === 'admin' ? '管理员' : '成员'}</span>
                         {u.disabled && <span className="int-badge err">已禁用</span>}
                         {isSelf && <span className="int-badge">当前</span>}
@@ -222,7 +223,7 @@ export function TeamSettings() {
           <h4 className="settings-section">添加成员</h4>
           <form onSubmit={handleCreate} className="int-detail" style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
             <div className="row" style={{ gap: 8 }}>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="用户名（字母/数字）" />
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="成员邮箱（如 user@example.com）" />
               <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="显示昵称（可选）" />
             </div>
             <div className="row" style={{ gap: 8 }}>

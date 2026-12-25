@@ -228,7 +228,7 @@ func (m *Manager) LoadSession(channel, sessionID, cwd string) ([]acp.Event, erro
 		}
 		if msg.Content != "" {
 			events = append(events, acp.Event{
-				Type:    "chunk",
+				Type:    "message",
 				Channel: channel,
 				Text:    msg.Content,
 			})

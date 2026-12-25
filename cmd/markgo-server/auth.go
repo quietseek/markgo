@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,17 +76,17 @@ func (a *authManager) verifyToken(token string) (string, bool) {
 
 func (a *authManager) currentUser(r *http.Request) (PublicUser, bool) {
 	if !a.enabled() {
-		return PublicUser{Username: "anonymous", DisplayName: "免登模式", Role: roleAdmin}, true
+		return PublicUser{Email: "anonymous", DisplayName: "免登模式", Role: roleAdmin}, true
 	}
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil || c.Value == "" {
 		return PublicUser{}, false
 	}
-	username, ok := a.verifyToken(c.Value)
+	email, ok := a.verifyToken(c.Value)
 	if !ok {
 		return PublicUser{}, false
 	}
-	u, exists := a.users.get(username)
+	u, exists := a.users.get(email)
 	if !exists || u.Disabled {
 		return PublicUser{}, false
 	}
@@ -113,6 +114,7 @@ func (a *authManager) middleware(next http.Handler) http.Handler {
 			return
 		}
 		if _, ok := a.currentUser(r); !ok {
+			log.Printf("[AUTH] 401 unauthorized method=%s path=%s ip=%s", r.Method, r.URL.Path, clientIP(r))
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "未登录或登录已过期"})
 			return
 		}
@@ -125,7 +127,8 @@ func (a *authManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authEnabled":   a.enabled(),
 		"authenticated": ok,
-		"user":          u.Username,
+		"email":         u.Email,
+		"user":          u.Email,
 		"displayName":   u.DisplayName,
 		"role":          u.Role,
 	})
@@ -137,6 +140,7 @@ func (a *authManager) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Email    string `json:"email"`
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
@@ -144,21 +148,31 @@ func (a *authManager) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求格式无效"})
 		return
 	}
-	u, ok := a.users.authenticate(req.Username, req.Password)
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		email = strings.TrimSpace(req.Username)
+	}
+	u, ok := a.users.authenticate(email, req.Password)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "用户名或密码错误（或账号已被禁用）"})
+		log.Printf("[AUTH] login failed email=%q ip=%s", email, clientIP(r))
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "邮箱或密码错误（或账号已被禁用）"})
 		return
 	}
-	a.setSessionCookie(w, r, u.Username)
+	a.setSessionCookie(w, r, u.Email)
+	log.Printf("[AUTH] login ok email=%s role=%s ip=%s", u.Email, u.Role, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"user":        u.Username,
+		"email":       u.Email,
+		"user":        u.Email,
 		"displayName": u.DisplayName,
 		"role":        u.Role,
 	})
 }
 
 func (a *authManager) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if u, ok := a.currentUser(r); ok {
+		log.Printf("[AUTH] logout email=%s ip=%s", u.Email, clientIP(r))
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
@@ -203,7 +217,7 @@ func (a *authManager) handleUsers(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求格式无效"})
 			return
 		}
-		if err := a.users.changePassword(actor.Username, req.OldPassword, req.NewPassword); err != nil {
+		if err := a.users.changePassword(actor.Email, req.OldPassword, req.NewPassword); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
@@ -223,6 +237,7 @@ func (a *authManager) handleUsers(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			wasEnabled := a.enabled()
 			var req struct {
+				Email       string `json:"email"`
 				Username    string `json:"username"`
 				DisplayName string `json:"displayName"`
 				Password    string `json:"password"`
@@ -232,14 +247,19 @@ func (a *authManager) handleUsers(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求格式无效"})
 				return
 			}
-			u, err := a.users.create(req.Username, req.DisplayName, req.Password, req.Role)
+			email := strings.TrimSpace(req.Email)
+			if email == "" {
+				email = strings.TrimSpace(req.Username)
+			}
+			u, err := a.users.create(email, req.DisplayName, req.Password, req.Role)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 				return
 			}
 			if !wasEnabled {
-				a.setSessionCookie(w, r, u.Username)
+				a.setSessionCookie(w, r, u.Email)
 			}
+			log.Printf("[AUTH] user created actor=%s email=%s role=%s", actor.Email, u.Email, u.Role)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": u})
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -262,10 +282,11 @@ func (a *authManager) handleUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": u})
 	case http.MethodDelete:
-		if err := a.users.remove(actor.Username, target); err != nil {
+		if err := a.users.remove(actor.Email, target); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		log.Printf("[AUTH] user deleted actor=%s email=%s", actor.Email, target)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

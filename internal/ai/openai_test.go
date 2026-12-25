@@ -110,7 +110,7 @@ func TestOpenAIStreamingAndHistory(t *testing.T) {
 		if ev.Type == "thought" {
 			gotThought.WriteString(ev.Text)
 		}
-		if ev.Type == "chunk" {
+		if ev.Type == "message" {
 			gotText.WriteString(ev.Text)
 		}
 	}
@@ -126,7 +126,7 @@ func TestOpenAIStreamingAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSession failed: %v", err)
 	}
-	if len(replayed) != 3 || replayed[0].Type != "user" || replayed[1].Type != "thought" || replayed[2].Type != "chunk" {
+	if len(replayed) != 3 || replayed[0].Type != "user" || replayed[1].Type != "thought" || replayed[2].Type != "message" {
 		t.Fatalf("unexpected replay events: %+v", replayed)
 	}
 }
@@ -178,7 +178,7 @@ func TestOpenAIToolCallWriteProposal(t *testing.T) {
 	proposalSeen := false
 	mgr = NewManager(Host{
 		Emit: func(e acp.Event) {
-			if e.Type == "proposal" && e.Proposal != nil {
+			if e.Type == "write" && e.Proposal != nil {
 				proposalSeen = true
 				if !strings.Contains(e.Proposal.After, "新句子") {
 					t.Errorf("proposal after mismatch: %q", e.Proposal.After)

@@ -14,12 +14,12 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # 首次启动时初始化管理员账号（持久化到 /data/users.json，后续可直接在「设置 → 团队成员」中增删管理成员）
-      # 留空则以免费/免登模式启动，也可进入网页后在「设置 → 团队成员」一键创建管理员开启鉴权
-      # MARKGO_ADMIN_USER: "admin"
-      # MARKGO_ADMIN_PASSWORD: "change-me"
-      # 密钥种子：用于加密 settings.json 中的 API Key / AppSecret 与签发登录 Cookie（留空则自动生成到 /data/.master.key）
-      # MARKGO_SECRET_KEY: "replace-with-random-secret"
+      # 首次启动时初始化管理员账号（持久化到 /data/users.db，后续可在「设置 → 团队成员」中增删管理成员）
+      # 支持直接填写或通过同级 .env / 宿主机环境变量传入；留空则以免费/免登模式启动
+      MARKGO_ADMIN_EMAIL: "${MARKGO_ADMIN_EMAIL:-}"
+      MARKGO_ADMIN_PASSWORD: "${MARKGO_ADMIN_PASSWORD:-}"
+      # 密钥种子：用于加密 settings.json 中的 API Key / AppSecret 与签发登录 Cookie（留空则每次重启重置登录态）
+      MARKGO_SECRET_KEY: "${MARKGO_SECRET_KEY:-}"
       TZ: Asia/Shanghai
     volumes:
       # 笔记库目录：可直接与 Git / Syncthing / 桌面端 MarkGo 共用

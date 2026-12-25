@@ -787,7 +787,10 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
         if (sourceMode) {
           setSource(md)
           onChangeRef.current(md)
-        } else editor?.commands.setContent(md, { contentType: 'markdown' })
+        } else if (editor) {
+          editor.commands.setContent(md, { contentType: 'markdown' })
+          emitHeadings(editor)
+        }
       },
       openFind: (replace) => openFindRef.current(replace),
       streamDocument(md, done = false) {
@@ -798,6 +801,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
         }
         if (!editor) return
         editor.chain().setMeta('addToHistory', false).setContent(md, { contentType: 'markdown', emitUpdate: done }).run()
+        emitHeadings(editor)
         if (!done) {
           // 跟随写入位置
           const scroller = editor.view.dom.closest('.editor-scroll')
@@ -805,7 +809,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
         }
       }
     }),
-    [editor, sourceMode, source, pickImage]
+    [editor, sourceMode, source, pickImage, emitHeadings]
   )
 
   // WebView 中 window.prompt 不可用，链接在气泡菜单内联编辑

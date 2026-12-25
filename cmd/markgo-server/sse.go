@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -62,6 +63,7 @@ func (h *sseHub) emitTo(clientID, name string, data any) {
 		select {
 		case c.ch <- raw:
 		default:
+			log.Printf("[SSE] WARN dropped event name=%s client=%s (buffer full)", name, shortClientID(clientID))
 		}
 	}
 	h.mu.RUnlock()
@@ -100,7 +102,11 @@ func (h *sseHub) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	client := h.add(clientID)
-	defer h.remove(client)
+	log.Printf("[SSE] connected client=%s ip=%s", shortClientID(clientID), clientIP(r))
+	defer func() {
+		h.remove(client)
+		log.Printf("[SSE] disconnected client=%s", shortClientID(clientID))
+	}()
 
 	fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()

@@ -25,7 +25,7 @@ func main() {
 	workspace := envOr("MARKGO_WORKSPACE", "/workspace")
 	dataDir := envOr("MARKGO_DATA", "/data")
 	staticDir := envOr("MARKGO_STATIC", "./frontend/dist")
-	adminUser := os.Getenv("MARKGO_ADMIN_USER")
+	adminEmail := envOr("MARKGO_ADMIN_EMAIL", os.Getenv("MARKGO_ADMIN_USER"))
 	adminPassword := os.Getenv("MARKGO_ADMIN_PASSWORD")
 	password := os.Getenv("MARKGO_PASSWORD")
 	legacyUsers := os.Getenv("MARKGO_USERS")
@@ -40,7 +40,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("加载用户库失败: %v", err)
 	}
-	if err := users.bootstrapFromEnv(adminUser, adminPassword, password, legacyUsers); err != nil {
+	defer users.Close()
+	if err := users.bootstrapFromEnv(adminEmail, adminPassword, password, legacyUsers); err != nil {
 		log.Fatalf("初始化默认用户失败: %v", err)
 	}
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -214,7 +215,76 @@ func (s *webServer) routes() http.Handler {
 
 	// 前端 SPA 静态资源（登录页也由前端渲染，因此静态资源公开）
 	mux.Handle("/", s.staticHandler())
-	return mux
+	return s.loggingMiddleware(mux)
+}
+
+type loggingResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *loggingResponseWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *loggingResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func shortClientID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+func clientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if ip, _, ok := strings.Cut(xff, ","); ok {
+			return strings.TrimSpace(ip)
+		}
+		return xff
+	}
+	return r.RemoteAddr
+}
+
+func (s *webServer) loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		lw := &loggingResponseWriter{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[PANIC] %s %s ip=%s err=%v\n%s", r.Method, r.URL.Path, clientIP(r), rec, debug.Stack())
+				writeJSON(lw, http.StatusInternalServerError, map[string]any{"ok": false, "error": "服务端内部异常"})
+			}
+		}()
+
+		next.ServeHTTP(lw, r)
+
+		// 跳过健康检查（正常 200）和普通静态资源（正常 <400），避免刷屏
+		if r.URL.Path == "/api/health" && lw.status < 400 {
+			return
+		}
+		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
+		if !isAPI && lw.status < 400 {
+			return
+		}
+		// RPC 与 SSE 有更细粒度日志；这里记录非 RPC 的 API 请求以及所有 4xx/5xx
+		if strings.HasPrefix(r.URL.Path, "/api/rpc/") && lw.status < 400 {
+			return
+		}
+		if r.URL.Path == "/api/events" && lw.status < 400 {
+			return
+		}
+		log.Printf("[HTTP] %s %s status=%d duration=%dms ip=%s",
+			r.Method, r.URL.Path, lw.status, time.Since(start).Milliseconds(), clientIP(r))
+	})
 }
 
 func (s *webServer) staticHandler() http.Handler {
@@ -351,21 +421,35 @@ func (s *webServer) handleRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	start := time.Now()
 	method := strings.TrimPrefix(r.URL.Path, "/api/rpc/")
 	clientID := r.Header.Get("X-MarkGo-Client-Id")
+	cid := shortClientID(clientID)
 
 	var req struct {
 		Args []json.RawMessage `json:"args"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&req); err != nil {
+		log.Printf("[RPC] BAD_JSON method=%s client=%s err=%v", method, cid, err)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的 JSON 请求"})
 		return
 	}
 
 	data, err := s.dispatchRPC(clientID, method, req.Args)
+	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
+		log.Printf("[RPC] ERR method=%s client=%s duration=%dms err=%v", method, cid, elapsed, err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
+	}
+	if m, ok := data.(map[string]any); ok {
+		if okVal, hasOK := m["ok"].(bool); hasOK && !okVal {
+			log.Printf("[RPC] FAIL method=%s client=%s duration=%dms err=%v", method, cid, elapsed, m["error"])
+		} else if method != "ai/set-active-doc" || elapsed >= 200 {
+			log.Printf("[RPC] OK method=%s client=%s duration=%dms", method, cid, elapsed)
+		}
+	} else if method != "ai/set-active-doc" || elapsed >= 200 {
+		log.Printf("[RPC] OK method=%s client=%s duration=%dms", method, cid, elapsed)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": data})
 }
@@ -382,13 +466,13 @@ func decodeArg[T any](args []json.RawMessage, idx int) (T, error) {
 func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage) (any, error) {
 	switch method {
 	// ---------- 设置 ----------
-	case "GetSettings":
+	case "settings/get":
 		cfg := s.store.Get()
 		if cfg.LastWorkspace == "" || !isWithin(cfg.LastWorkspace, s.jail.workspace) {
 			cfg.LastWorkspace = s.jail.workspace
 		}
 		return cfg, nil
-	case "SetSettings":
+	case "settings/set":
 		patch, err := decodeArg[map[string]json.RawMessage](args, 0)
 		if err != nil {
 			return nil, err
@@ -402,9 +486,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		return next, nil
 
 	// ---------- 主题 ----------
-	case "ListThemes":
+	case "themes/list":
 		return themes.List(s.themeDir), nil
-	case "RemoveTheme":
+	case "themes/remove":
 		id, _ := decodeArg[string](args, 0)
 		if err := themes.Remove(s.themeDir, id); err != nil {
 			return nil, err
@@ -413,9 +497,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		return nil, nil
 
 	// ---------- 文件系统（全部受路径沙箱约束） ----------
-	case "OpenFolder":
+	case "fs/open-folder":
 		return s.jail.workspace, nil
-	case "ListTree":
+	case "fs/list-tree":
 		root, _ := decodeArg[string](args, 0)
 		if root == "" {
 			root = s.jail.workspace
@@ -425,7 +509,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			return nil, err
 		}
 		return files.ListTree(safe, s.store.Get().ShowHiddenFiles), nil
-	case "ReadFile":
+	case "fs/read":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, true)
 		if err != nil {
@@ -440,7 +524,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		sess.docHashes[safe] = sha256.Sum256(raw)
 		sess.docMu.Unlock()
 		return string(raw), nil
-	case "WriteFile":
+	case "fs/write":
 		p, _ := decodeArg[string](args, 0)
 		content, _ := decodeArg[string](args, 1)
 		safe, err := s.jail.resolve(p, true)
@@ -474,7 +558,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		s.backup.NotifyChange(safe)
 		return nil, nil
-	case "CreateEntry":
+	case "fs/create":
 		dir, _ := decodeArg[string](args, 0)
 		name, _ := decodeArg[string](args, 1)
 		kind, _ := decodeArg[string](args, 2)
@@ -493,7 +577,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			s.backup.NotifyChange(created)
 		}
 		return created, nil
-	case "RenameEntry":
+	case "fs/rename":
 		p, _ := decodeArg[string](args, 0)
 		name, _ := decodeArg[string](args, 1)
 		safe, err := s.jail.resolve(p, false)
@@ -509,7 +593,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		s.backup.NotifyChange(renamed)
 		return renamed, nil
-	case "MoveEntry":
+	case "fs/move":
 		p, _ := decodeArg[string](args, 0)
 		destDir, _ := decodeArg[string](args, 1)
 		safeSrc, err := s.jail.resolve(p, false)
@@ -529,7 +613,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		s.backup.NotifyChange(moved)
 		return moved, nil
-	case "RemoveEntry":
+	case "fs/remove":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, false)
 		if err != nil {
@@ -543,7 +627,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		s.backup.NotifyChange(safe)
 		return nil, nil
-	case "SaveAs":
+	case "fs/save-as":
 		content, _ := decodeArg[string](args, 0)
 		name, _ := decodeArg[string](args, 1)
 		name = files.SanitizeName(name)
@@ -562,7 +646,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		s.backup.NotifyChange(target)
 		return target, nil
-	case "Exists":
+	case "fs/exists":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, true)
 		if err != nil {
@@ -570,14 +654,14 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		}
 		_, err = os.Stat(safe)
 		return err == nil, nil
-	case "ScratchPath":
+	case "fs/scratch-path":
 		if _, err := os.Stat(s.jail.scratch); err != nil {
 			_ = os.WriteFile(s.jail.scratch, nil, 0o644)
 		}
 		return s.jail.scratch, nil
 
 	// ---------- 历史记录 ----------
-	case "HistoryDocument":
+	case "history/document":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, true)
 		if err != nil {
@@ -592,14 +676,14 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			return nil, err
 		}
 		return st.SyncDocument(safe, string(raw))
-	case "HistoryList":
+	case "history/list":
 		docID, _ := decodeArg[string](args, 0)
 		st, err := s.historyStore()
 		if err != nil {
 			return nil, err
 		}
 		return st.Conversations(docID)
-	case "HistoryBind":
+	case "history/bind":
 		sess := s.session(clientID)
 		if !sess.chatMu.TryLock() {
 			return nil, errors.New("请等待当前对话结束")
@@ -627,7 +711,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			return nil, err
 		}
 		return st.Conversation(id)
-	case "HistoryDelete":
+	case "history/delete":
 		sess := s.session(clientID)
 		if !sess.chatMu.TryLock() {
 			return nil, errors.New("请等待当前对话结束")
@@ -639,7 +723,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			return nil, err
 		}
 		return nil, st.DeleteConversation(id)
-	case "HistoryLoad":
+	case "history/load":
 		sess := s.session(clientID)
 		if !sess.chatMu.TryLock() {
 			return nil, errors.New("请等待当前对话结束")
@@ -663,12 +747,12 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		return map[string]any{"conversation": c, "events": events}, err
 
 	// ---------- 导出 ----------
-	case "ExportFormats":
+	case "export/formats":
 		return export.Formats, nil
-	case "PandocStatus":
+	case "export/pandoc-status":
 		p, _ := decodeArg[string](args, 0)
 		return export.Detect(p), nil
-	case "ExportDocument":
+	case "export/run":
 		var req struct {
 			Format   string `json:"format"`
 			Markdown string `json:"markdown"`
@@ -730,7 +814,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		return map[string]any{"path": outPath, "downloadUrl": dlURL, "filename": name + "." + f.Ext}, nil
 
 	// ---------- 图片 ----------
-	case "UploadPaths":
+	case "image/upload-paths":
 		paths, _ := decodeArg[[]string](args, 0)
 		docPath, _ := decodeArg[string](args, 1)
 		safeDoc, _ := s.jail.resolve(docPath, true)
@@ -741,7 +825,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			}
 		}
 		return s.uploader.UploadPaths(safePaths, safeDoc), nil
-	case "UploadBuffer":
+	case "image/upload-buffer":
 		b64, _ := decodeArg[string](args, 0)
 		ext, _ := decodeArg[string](args, 1)
 		docPath, _ := decodeArg[string](args, 2)
@@ -756,38 +840,38 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			}
 		}
 		return s.uploader.UploadBuffer(raw, ext, safeDoc), nil
-	case "TestPicgo":
+	case "image/test-picgo":
 		return s.uploader.TestPicgo(), nil
-	case "UploadToHost":
+	case "image/upload-to-host":
 		src, _ := decodeArg[string](args, 0)
 		docPath, _ := decodeArg[string](args, 1)
 		safeDoc, _ := s.jail.resolve(docPath, true)
 		return s.uploader.UploadToHost(src, safeDoc), nil
-	case "DownloadImage":
+	case "image/download":
 		src, _ := decodeArg[string](args, 0)
 		docPath, _ := decodeArg[string](args, 1)
 		safeDoc, _ := s.jail.resolve(docPath, true)
 		return s.uploader.DownloadToAssets(src, safeDoc), nil
-	case "GenerateImage":
+	case "image/generate":
 		req, err := decodeArg[imagegen.Request](args, 0)
 		if err != nil {
 			return nil, err
 		}
 		return imagegen.GenerateWithOptions(s.store.Get().ImageGen, req), nil
-	case "ImageGenCapabilities":
+	case "image/capabilities":
 		provider, _ := decodeArg[string](args, 0)
 		model, _ := decodeArg[string](args, 1)
 		return imagegen.GetCapabilities(provider, model), nil
-	case "ReadImageReference":
+	case "image/read-reference":
 		src, _ := decodeArg[string](args, 0)
 		docPath, _ := decodeArg[string](args, 1)
 		safeDoc, _ := s.jail.resolve(docPath, true)
 		return imagegen.LoadReference(src, safeDoc), nil
 
 	// ---------- 微信发布 ----------
-	case "WechatTest":
+	case "wechat/test":
 		return s.wechat.TestConnection(), nil
-	case "WechatPublish":
+	case "wechat/publish":
 		input, err := decodeArg[wechat.DraftInput](args, 0)
 		if err != nil {
 			return nil, err
@@ -795,25 +879,25 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		return s.wechat.PublishDraft(input), nil
 
 	// ---------- 备份 ----------
-	case "BackupStatus":
+	case "backup/status":
 		return s.backup.Status(), nil
-	case "BackupTest":
+	case "backup/test":
 		return s.backup.TestConnection(context.Background()), nil
-	case "BackupNow":
+	case "backup/run":
 		return s.backup.Run(context.Background(), s.jail.workspace), nil
 
 	// ---------- AI（OpenAI 兼容，按 Tab 隔离） ----------
-	case "AiStart":
+	case "ai/start":
 		sess := s.session(clientID)
 		info, err := sess.ai.Start()
 		if err != nil {
 			return map[string]any{"ok": false, "error": err.Error()}, nil
 		}
 		return map[string]any{"ok": true, "info": info}, nil
-	case "AiStop":
+	case "ai/stop":
 		s.session(clientID).ai.Stop()
 		return nil, nil
-	case "AiPrompt":
+	case "ai/prompt":
 		input, err := decodeArg[acp.PromptInput](args, 0)
 		if err != nil {
 			return nil, err
@@ -827,34 +911,34 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 			return map[string]any{"ok": false, "error": err.Error()}, nil
 		}
 		return map[string]any{"ok": true, "stopReason": stop}, nil
-	case "AiCancel":
+	case "ai/cancel":
 		ch, _ := decodeArg[string](args, 0)
 		s.session(clientID).ai.Cancel(ch)
 		return nil, nil
-	case "AiRespondPermission":
+	case "ai/respond-permission":
 		reqID, _ := decodeArg[string](args, 0)
 		optID, _ := decodeArg[*string](args, 1)
 		s.session(clientID).ai.RespondPermission(reqID, optID)
 		return nil, nil
-	case "AiResolveWrite":
+	case "ai/resolve-write":
 		reqID, _ := decodeArg[string](args, 0)
 		accepted, _ := decodeArg[bool](args, 1)
 		content, _ := decodeArg[*string](args, 2)
 		s.session(clientID).ai.ResolveWrite(reqID, accepted, content)
 		return nil, nil
-	case "AiSetActiveDoc":
+	case "ai/set-active-doc":
 		p, _ := decodeArg[*string](args, 0)
 		md, _ := decodeArg[string](args, 1)
 		s.session(clientID).ai.SetActiveDoc(p, md)
 		return nil, nil
-	case "AiMarkSaved":
+	case "ai/mark-saved":
 		p, _ := decodeArg[string](args, 0)
 		md, _ := decodeArg[string](args, 1)
 		s.session(clientID).ai.MarkSaved(p, md)
 		return nil, nil
 
 	// ---------- 应用信息 ----------
-	case "AppInfo":
+	case "app/info":
 		return map[string]any{
 			"version":  serverVersion,
 			"wails":    "web-server",

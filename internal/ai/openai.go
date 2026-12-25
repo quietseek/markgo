@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/quietseek/markgo/internal/acp"
 	"github.com/quietseek/markgo/internal/settings"
@@ -107,8 +109,18 @@ func buildChatSystemPrompt(docPath string, withTools bool) string {
 
 func (m *Manager) promptOpenAI(p *settings.AgentProfile, input acp.PromptInput) (string, error) {
 	if err := validateOpenAIProfile(p); err != nil {
+		m.host.Emit(acp.Event{Type: "status", Status: string(acp.StatusError), Error: err.Error()})
 		return "", err
 	}
+	m.host.Emit(acp.Event{
+		Type:   "status",
+		Status: string(acp.StatusReady),
+		Info: &acp.AgentInfo{
+			Name:        p.Name,
+			Version:     strings.TrimSpace(p.Model),
+			LoadSession: true,
+		},
+	})
 	channel := input.Channel
 	if channel == "" {
 		channel = "chat"
@@ -193,16 +205,25 @@ func (m *Manager) promptOpenAI(p *settings.AgentProfile, input acp.PromptInput) 
 	var finalText strings.Builder
 	var finalThought strings.Builder
 
+	log.Printf("[AI] prompt start model=%s baseUrl=%s channel=%s tools=%v msgs=%d",
+		strings.TrimSpace(p.Model), effectiveBaseURL(p.BaseURL), channel, withTools, len(msgs))
+
 	for round := 0; round < maxToolRounds; round++ {
+		roundStart := time.Now()
 		roundText, roundThought, toolCalls, stopReason, err := m.streamOpenAIRound(ctx, p, channel, msgs, tools)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
+				log.Printf("[AI] prompt cancelled round=%d duration=%dms", round+1, time.Since(roundStart).Milliseconds())
 				m.host.Emit(acp.Event{Type: "done", Channel: channel, StopReason: "cancelled"})
 				return "cancelled", nil
 			}
+			log.Printf("[AI] prompt error round=%d model=%s duration=%dms err=%v",
+				round+1, strings.TrimSpace(p.Model), time.Since(roundStart).Milliseconds(), err)
 			m.host.Emit(acp.Event{Type: "error", Channel: channel, Error: err.Error()})
 			return "", err
 		}
+		log.Printf("[AI] round=%d done duration=%dms text_len=%d thought_len=%d tool_calls=%d finish=%s",
+			round+1, time.Since(roundStart).Milliseconds(), len(roundText), len(roundThought), len(toolCalls), stopReason)
 		finalText.WriteString(roundText)
 		finalThought.WriteString(roundThought)
 
@@ -367,7 +388,7 @@ func (m *Manager) streamOpenAIRound(
 			}
 			if choice.Delta.Content != "" {
 				textBuf.WriteString(choice.Delta.Content)
-				m.host.Emit(acp.Event{Type: "chunk", Channel: channel, Text: choice.Delta.Content})
+				m.host.Emit(acp.Event{Type: "message", Channel: channel, Text: choice.Delta.Content})
 			}
 			for _, tc := range choice.Delta.ToolCalls {
 				acc, ok := toolMap[tc.Index]
@@ -522,7 +543,7 @@ func (m *Manager) proposeWrite(ctx context.Context, channel, toolID, title, targ
 	m.mu.Unlock()
 
 	m.host.Emit(acp.Event{
-		Type:    "proposal",
+		Type:    "write",
 		Channel: channel,
 		Proposal: &acp.WriteProposal{
 			RequestID: reqID,
@@ -533,9 +554,13 @@ func (m *Manager) proposeWrite(ctx context.Context, channel, toolID, title, targ
 		},
 	})
 
+	log.Printf("[AI] write proposal id=%s tool=%s path=%s before_len=%d after_len=%d",
+		reqID, title, target, len(before), len(after))
+
 	select {
 	case dec := <-ch:
 		if !dec.accepted {
+			log.Printf("[AI] write proposal id=%s rejected", reqID)
 			emitTool("failed")
 			return "用户拒绝了本次修改建议。"
 		}
@@ -548,12 +573,14 @@ func (m *Manager) proposeWrite(ctx context.Context, channel, toolID, title, targ
 			m.activeDocContent = finalContent
 		}
 		m.mu.Unlock()
+		log.Printf("[AI] write proposal id=%s accepted final_len=%d", reqID, len(finalContent))
 		emitTool("completed")
 		return "用户已接受修改，文档已更新。"
 	case <-ctx.Done():
 		m.mu.Lock()
 		delete(m.writes, reqID)
 		m.mu.Unlock()
+		log.Printf("[AI] write proposal id=%s cancelled", reqID)
 		emitTool("failed")
 		return "修改已取消。"
 	}

@@ -154,7 +154,7 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
 ]
 
 export interface TeamUser {
-  username: string
+  email: string
   displayName?: string
   role: 'admin' | 'member'
   disabled: boolean
@@ -163,7 +163,7 @@ export interface TeamUser {
 }
 
 export interface TeamUserCreate {
-  username: string
+  email: string
   displayName?: string
   password: string
   role?: 'admin' | 'member'
@@ -894,6 +894,7 @@ export interface MarkGoApi {
   /** Web 鉴权模式下的当前用户与登出操作 */
   auth?: {
     authEnabled: boolean
+    email?: string
     user: string
     displayName?: string
     role: 'admin' | 'member'
@@ -903,8 +904,8 @@ export interface MarkGoApi {
   users?: {
     list(): Promise<TeamUser[]>
     create(input: TeamUserCreate): Promise<TeamUser>
-    update(username: string, patch: TeamUserPatch): Promise<TeamUser>
-    remove(username: string): Promise<void>
+    update(email: string, patch: TeamUserPatch): Promise<TeamUser>
+    remove(email: string): Promise<void>
     changePassword(oldPassword: string, newPassword: string): Promise<void>
   }
 }
