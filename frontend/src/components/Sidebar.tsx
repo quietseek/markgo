@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -20,7 +21,7 @@ import {
   RefreshCw,
   Settings
 } from 'lucide-react'
-import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode } from '@shared/types'
+import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode, type Workspace } from '@shared/types'
 import type { HeadingInfo } from './Editor'
 import type { OutlineLevelRange } from '../lib/outline'
 import { OutlinePanel } from './OutlinePanel'
@@ -32,6 +33,7 @@ interface Props {
   tab: SidebarTab
   onTab(tab: SidebarTab): void
   workspace?: string
+  workspaces?: Workspace[]
   recentWorkspaces: string[]
   tree: FileNode[]
   activePath?: string
@@ -46,6 +48,9 @@ interface Props {
   onOpenFolder(): void
   onOpenWorkspace(dir: string): void
   onCloseWorkspace(): void
+  onCreateWorkspace?(): void
+  onRenameWorkspace?(ws: Workspace): void
+  onDeleteWorkspace?(ws: Workspace): void
   onOpenFile(path: string): void
   onOpenInNewWindow(path: string): void
   onRefresh(): void
@@ -272,6 +277,7 @@ export function Sidebar(props: Props) {
       )
     })
 
+  const activeWebWorkspace = isWeb ? props.workspaces?.find((w) => w.path === props.workspace) : undefined
   const otherRecent = props.recentWorkspaces.filter((d) => d !== props.workspace)
   // 从桌面 / 访达等外部打开、不在当前笔记库里的文件
   const outside = !props.isScratch && props.activePath && (!props.workspace || !isInside(props.activePath, props.workspace)) ? props.activePath : null
@@ -336,25 +342,19 @@ export function Sidebar(props: Props) {
         props.workspace ? (
           <>
             <div className="sidebar-head">
-              {isWeb ? (
-                <span className="workspace-name" style={{ cursor: 'default' }} title={props.workspace}>
-                  <span>{basename(props.workspace)}</span>
-                </span>
-              ) : (
-                <button
-                  className="workspace-name"
-                  title={`${props.workspace}\n点击切换文件夹`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    const r = e.currentTarget.getBoundingClientRect()
-                    setMenu(null)
-                    setWsMenu(wsMenu ? null : { x: r.left, y: r.bottom + 4 })
-                  }}
-                >
-                  <span>{basename(props.workspace)}</span>
-                  <ChevronDown size={12} />
-                </button>
-              )}
+              <button
+                className="workspace-name"
+                title={isWeb ? `${activeWebWorkspace?.name || basename(props.workspace)}\n点击切换或管理知识库` : `${props.workspace}\n点击切换文件夹`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setMenu(null)
+                  setWsMenu(wsMenu ? null : { x: r.left, y: r.bottom + 4 })
+                }}
+              >
+                <span>{isWeb ? activeWebWorkspace?.name || basename(props.workspace) : basename(props.workspace)}</span>
+                <ChevronDown size={12} />
+              </button>
               <button className="icon-btn sm" title="新建笔记" onClick={() => props.onCreate(props.workspace!, 'file')}>
                 <FilePlus2 size={15} />
               </button>
@@ -483,41 +483,102 @@ export function Sidebar(props: Props) {
 
       {wsMenu && (
         <div className="context-menu workspace-menu" style={{ top: wsMenu.y, left: wsMenu.x }} onClick={(e) => e.stopPropagation()}>
-          {otherRecent.length > 0 && (
+          {isWeb && props.workspaces ? (
             <>
-              <div className="menu-title">最近的文件夹</div>
-              {recentList(otherRecent, (dir) => {
-                setWsMenu(null)
-                props.onOpenWorkspace(dir)
+              <div className="menu-title">知识库</div>
+              {props.workspaces.map((w) => {
+                const active = w.path === props.workspace
+                return (
+                  <button
+                    key={w.id}
+                    className={active ? 'active' : undefined}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                    onClick={() => {
+                      setWsMenu(null)
+                      if (!active) props.onOpenWorkspace(w.path)
+                    }}
+                  >
+                    <Folder size={14} style={{ flexShrink: 0 }} />
+                    <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.name}</span>
+                    {active && <Check size={13} style={{ flexShrink: 0 }} />}
+                  </button>
+                )
               })}
               <div className="menu-sep" />
+              {props.onCreateWorkspace && (
+                <button
+                  onClick={() => {
+                    setWsMenu(null)
+                    props.onCreateWorkspace?.()
+                  }}
+                >
+                  新建知识库…
+                </button>
+              )}
+              {activeWebWorkspace && props.onRenameWorkspace && (
+                <button
+                  onClick={() => {
+                    setWsMenu(null)
+                    props.onRenameWorkspace?.(activeWebWorkspace)
+                  }}
+                >
+                  重命名当前知识库…
+                </button>
+              )}
+              {activeWebWorkspace && !activeWebWorkspace.isDefault && props.onDeleteWorkspace && (
+                <>
+                  <div className="menu-sep" />
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      setWsMenu(null)
+                      props.onDeleteWorkspace?.(activeWebWorkspace)
+                    }}
+                  >
+                    删除当前知识库
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {otherRecent.length > 0 && (
+                <>
+                  <div className="menu-title">最近的文件夹</div>
+                  {recentList(otherRecent, (dir) => {
+                    setWsMenu(null)
+                    props.onOpenWorkspace(dir)
+                  })}
+                  <div className="menu-sep" />
+                </>
+              )}
+              <button
+                onClick={() => {
+                  setWsMenu(null)
+                  props.onOpenFolder()
+                }}
+              >
+                打开其他文件夹…
+              </button>
+              <button
+                onClick={() => {
+                  setWsMenu(null)
+                  props.onReveal(props.workspace!)
+                }}
+              >
+                在文件管理器中显示
+              </button>
+              <div className="menu-sep" />
+              <button
+                onClick={() => {
+                  setWsMenu(null)
+                  props.onCloseWorkspace()
+                }}
+              >
+                关闭文件夹
+              </button>
             </>
           )}
-          <button
-            onClick={() => {
-              setWsMenu(null)
-              props.onOpenFolder()
-            }}
-          >
-            打开其他文件夹…
-          </button>
-          <button
-            onClick={() => {
-              setWsMenu(null)
-              props.onReveal(props.workspace!)
-            }}
-          >
-            在文件管理器中显示
-          </button>
-          <div className="menu-sep" />
-          <button
-            onClick={() => {
-              setWsMenu(null)
-              props.onCloseWorkspace()
-            }}
-          >
-            关闭文件夹
-          </button>
         </div>
       )}
 

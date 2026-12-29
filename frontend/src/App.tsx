@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, FileCode, FileOutput, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
-import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type WriteProposal, type UpdateCheck } from '@shared/types'
+import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -22,7 +22,7 @@ import { basename, dirname, isInside } from './lib/assets'
 import { countWords, extractTitle, renderWechat } from './lib/render'
 import { prepareMermaid } from './lib/mermaid'
 import { toast } from './lib/toast'
-import { confirmDialog } from './lib/confirm'
+import { confirmDialog, promptDialog } from './lib/confirm'
 import { ConfirmHost } from './components/ConfirmHost'
 import { WELCOME_MD } from './lib/welcome'
 import { useTyporaTheme } from './lib/use-typora-theme'
@@ -44,6 +44,7 @@ type SaveState = 'saved' | 'saving' | 'unsaved'
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [tree, setTree] = useState<FileNode[]>([])
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [doc, setDoc] = useState<Doc | null>(null)
   const [tabs, setTabs] = useState<DocumentTab[]>([])
   const tabsRef = useRef<DocumentTab[]>([])
@@ -292,15 +293,91 @@ export function App() {
     } catch (err) { toast((err as Error).message, 'error') }
   }, [loadDoc])
 
+  const refreshWorkspaces = useCallback(async () => {
+    if (!api.workspaces) return
+    try {
+      setWorkspaces(await api.workspaces.list())
+    } catch {
+      /* 忽略网络异常 */
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!api.workspaces) return
+    void refreshWorkspaces()
+    return api.workspaces.onChange(() => void refreshWorkspaces())
+  }, [refreshWorkspaces])
+
   const requestWorkspace = useCallback(async (dir: string) => {
     try {
       if (await api.window.routeOpen(dir, 'workspace')) return
       if ((await api.settings.get()).lastWorkspace === dir) return
       await flushSave()
       await openWorkspace(dir)
+      if ((api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web') commitTabs([])
       await openScratch()
     } catch (err) { toast((err as Error).message, 'error') }
-  }, [flushSave, openWorkspace, openScratch])
+  }, [flushSave, openWorkspace, openScratch, commitTabs])
+
+  const createWorkspace = useCallback(async () => {
+    if (!api.workspaces) return
+    const name = await promptDialog({
+      title: '新建知识库',
+      message: '将在工作区下创建独立目录存放该知识库的笔记。',
+      placeholder: '如：工作笔记、技术博客',
+      confirmText: '创建'
+    })
+    if (!name) return
+    try {
+      const ws = await api.workspaces.create(name)
+      await refreshWorkspaces()
+      await requestWorkspace(ws.path)
+      toast(`已创建知识库「${ws.name}」`, 'success')
+    } catch (err) {
+      toast((err as Error).message || '创建知识库失败', 'error')
+    }
+  }, [refreshWorkspaces, requestWorkspace])
+
+  const renameWorkspace = useCallback(async (ws: Workspace) => {
+    if (!api.workspaces) return
+    const name = await promptDialog({
+      title: '重命名知识库',
+      defaultValue: ws.name,
+      placeholder: '输入新的知识库名称',
+      confirmText: '保存'
+    })
+    if (!name || name === ws.name) return
+    try {
+      await api.workspaces.rename(ws.id, name)
+      await refreshWorkspaces()
+      toast(`已重命名为「${name}」`, 'success')
+    } catch (err) {
+      toast((err as Error).message || '重命名知识库失败', 'error')
+    }
+  }, [refreshWorkspaces])
+
+  const deleteWorkspace = useCallback(async (ws: Workspace) => {
+    if (!api.workspaces) return
+    const ok = await confirmDialog({
+      title: `删除知识库「${ws.name}」？`,
+      message: '该知识库下的笔记目录将移至废纸篓（.trash），可手动恢复。',
+      confirmText: '删除',
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await api.workspaces.remove(ws.id)
+      const list = await api.workspaces.list()
+      setWorkspaces(list)
+      const fallback = list.find((w) => w.isDefault) ?? list[0]
+      if (fallback && latest.current.doc && settings?.lastWorkspace === ws.path) {
+        await requestWorkspace(fallback.path)
+      }
+      toast(`已删除知识库「${ws.name}」`, 'success')
+    } catch (err) {
+      toast((err as Error).message || '删除知识库失败', 'error')
+    }
+  }, [requestWorkspace, settings?.lastWorkspace])
 
   const openFolder = useCallback(async () => {
     const dir = await api.fs.openFolder()
@@ -834,6 +911,7 @@ export function App() {
             tab={sidebarTab}
             onTab={setSidebarTab}
             workspace={settings.lastWorkspace}
+            workspaces={isWeb ? workspaces : undefined}
             recentWorkspaces={settings.recentWorkspaces}
             tree={tree}
             activePath={doc.path}
@@ -847,6 +925,9 @@ export function App() {
             onOpenFolder={openFolder}
             onOpenWorkspace={requestWorkspace}
             onCloseWorkspace={closeWorkspace}
+            onCreateWorkspace={isWeb ? () => void createWorkspace() : undefined}
+            onRenameWorkspace={isWeb ? (ws) => void renameWorkspace(ws) : undefined}
+            onDeleteWorkspace={isWeb ? (ws) => void deleteWorkspace(ws) : undefined}
             onOpenFile={(p) => void requestFile(p)}
             onOpenInNewWindow={(p) => void requestFile(p, true)}
             onRefresh={() => refreshTree()}

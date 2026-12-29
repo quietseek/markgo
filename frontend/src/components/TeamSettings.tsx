@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { KeyRound, Shield, Trash2, UserCheck, UserPlus, UserX } from 'lucide-react'
 import type { TeamUser } from '@shared/types'
 import { toast } from '../lib/toast'
-import { confirmDialog } from '../lib/confirm'
+import { confirmDialog, promptDialog } from '../lib/confirm'
 import { Select } from './Select'
 
 export function TeamSettings() {
@@ -99,7 +99,12 @@ export function TeamSettings() {
   }
 
   const handleResetPassword = async (u: TeamUser) => {
-    const next = window.prompt(`为「${u.email}」设置新密码（至少 6 位）：`)
+    const next = await promptDialog({
+      title: `重置「${u.email}」的密码`,
+      placeholder: '输入新密码（至少 6 位）',
+      inputType: 'password',
+      confirmText: '重置'
+    })
     if (!next) return
     try {
       await usersApi.update(u.email, { password: next })

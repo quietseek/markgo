@@ -50,11 +50,12 @@ type downloadEntry struct {
 }
 
 type webServer struct {
-	jail      *pathJail
-	store     *settings.Store
-	themeDir  string
-	auth      *authManager
-	sse       *sseHub
+	jail       *pathJail
+	store      *settings.Store
+	themeDir   string
+	auth       *authManager
+	workspaces *workspaceStore
+	sse        *sseHub
 	uploader  *images.Uploader
 	wechat    *wechat.Client
 	backup    *backup.Manager
@@ -72,23 +73,28 @@ type webServer struct {
 	downloads map[string]downloadEntry
 }
 
-func newWebServer(jail *pathJail, store *settings.Store, auth *authManager, staticDir string) *webServer {
+func newWebServer(jail *pathJail, store *settings.Store, auth *authManager, workspaces *workspaceStore, staticDir string) *webServer {
 	s := &webServer{
-		jail:      jail,
-		store:     store,
-		themeDir:  filepath.Join(jail.dataDir, "themes"),
-		auth:      auth,
-		sse:       newSSEHub(),
-		staticDir: staticDir,
-		sessions:  make(map[string]*clientSession),
-		downloads: make(map[string]downloadEntry),
+		jail:       jail,
+		store:      store,
+		themeDir:   filepath.Join(jail.dataDir, "themes"),
+		auth:       auth,
+		workspaces: workspaces,
+		sse:        newSSEHub(),
+		staticDir:  staticDir,
+		sessions:   make(map[string]*clientSession),
+		downloads:  make(map[string]downloadEntry),
 	}
 
-	// 初始化 Web 默认设置：默认挂载 /workspace、开启文档标签页、图片默认保存到本地 assets 目录
+	// 初始化 Web 默认设置：默认挂载 /workspace/default、开启文档标签页、图片默认保存到本地 assets 目录
+	defaultWS := jail.workspace
+	if workspaces != nil {
+		defaultWS = workspaces.defaultPath()
+	}
 	cfg := store.Get()
 	changed := false
-	if cfg.LastWorkspace == "" || !isWithin(cfg.LastWorkspace, jail.workspace) {
-		cfg.LastWorkspace = jail.workspace
+	if cfg.LastWorkspace == "" || !isWithin(cfg.LastWorkspace, jail.workspace) || filepath.Clean(cfg.LastWorkspace) == jail.workspace {
+		cfg.LastWorkspace = defaultWS
 		changed = true
 	}
 	if !cfg.ShowDocumentTabs {
@@ -152,6 +158,23 @@ func (s *webServer) historyStore() (*history.Store, error) {
 	return s.history, s.historyErr
 }
 
+func (s *webServer) defaultWorkspaceDir() string {
+	if s.workspaces != nil {
+		return s.workspaces.defaultPath()
+	}
+	return s.jail.workspace
+}
+
+func (s *webServer) activeWorkspaceDir() string {
+	ws := s.store.Get().LastWorkspace
+	if ws != "" && isWithin(ws, s.jail.workspace) && filepath.Clean(ws) != s.jail.workspace {
+		if st, err := os.Stat(ws); err == nil && st.IsDir() {
+			return ws
+		}
+	}
+	return s.defaultWorkspaceDir()
+}
+
 func (s *webServer) session(clientID string) *clientSession {
 	if clientID == "" {
 		clientID = "default"
@@ -170,7 +193,7 @@ func (s *webServer) session(clientID string) *clientSession {
 			cfg := s.store.Get()
 			return cfg.ActiveAgent()
 		},
-		Cwd:      func() string { return s.jail.workspace },
+		Cwd:      s.activeWorkspaceDir,
 		Version:  serverVersion,
 		AllowACP: false,
 		History:  s.historyStore,
@@ -206,6 +229,8 @@ func (s *webServer) routes() http.Handler {
 	protected.HandleFunc("/api/download/", s.handleDownload)
 	protected.HandleFunc("/api/users", s.auth.handleUsers)
 	protected.HandleFunc("/api/users/", s.auth.handleUsers)
+	protected.HandleFunc("/api/workspaces", s.handleWorkspaces)
+	protected.HandleFunc("/api/workspaces/", s.handleWorkspaces)
 	protected.HandleFunc(files.AssetPrefix, s.handleAsset)
 	protected.HandleFunc(themes.URLPrefix, s.handleThemeAsset)
 
@@ -294,6 +319,12 @@ func (s *webServer) staticHandler() http.Handler {
 			clean := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 			candidate := filepath.Join(s.staticDir, clean)
 			if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+				if r.URL.Path == "/sw.js" || r.URL.Path == "/manifest.webmanifest" {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
+				if r.URL.Path == "/manifest.webmanifest" {
+					w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+				}
 				fs.ServeHTTP(w, r)
 				return
 			}
@@ -468,8 +499,8 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 	// ---------- 设置 ----------
 	case "settings/get":
 		cfg := s.store.Get()
-		if cfg.LastWorkspace == "" || !isWithin(cfg.LastWorkspace, s.jail.workspace) {
-			cfg.LastWorkspace = s.jail.workspace
+		if cfg.LastWorkspace == "" || !isWithin(cfg.LastWorkspace, s.jail.workspace) || filepath.Clean(cfg.LastWorkspace) == s.jail.workspace {
+			cfg.LastWorkspace = s.defaultWorkspaceDir()
 		}
 		return cfg, nil
 	case "settings/set":
@@ -498,11 +529,11 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 
 	// ---------- 文件系统（全部受路径沙箱约束） ----------
 	case "fs/open-folder":
-		return s.jail.workspace, nil
+		return s.activeWorkspaceDir(), nil
 	case "fs/list-tree":
 		root, _ := decodeArg[string](args, 0)
 		if root == "" {
-			root = s.jail.workspace
+			root = s.activeWorkspaceDir()
 		}
 		safe, err := s.jail.resolve(root, false)
 		if err != nil {
@@ -637,7 +668,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if !files.IsMarkdown(name) {
 			name += ".md"
 		}
-		target := files.UniquePath(s.jail.workspace, name)
+		target := files.UniquePath(s.activeWorkspaceDir(), name)
 		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 			return nil, err
 		}

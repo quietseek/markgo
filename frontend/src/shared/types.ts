@@ -176,6 +176,15 @@ export interface TeamUserPatch {
   password?: string
 }
 
+export interface Workspace {
+  id: string
+  name: string
+  path: string
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 export interface RuntimeCapabilities {
   runtime: 'desktop' | 'web'
   /** 是否支持本地 ACP CLI Agent */
@@ -907,5 +916,13 @@ export interface MarkGoApi {
     update(email: string, patch: TeamUserPatch): Promise<TeamUser>
     remove(email: string): Promise<void>
     changePassword(oldPassword: string, newPassword: string): Promise<void>
+  }
+  /** Web 服务端个人多知识库管理（仅 Web 模式提供） */
+  workspaces?: {
+    list(): Promise<Workspace[]>
+    create(name: string): Promise<Workspace>
+    rename(id: string, name: string): Promise<Workspace>
+    remove(id: string): Promise<void>
+    onChange(cb: () => void): () => void
   }
 }

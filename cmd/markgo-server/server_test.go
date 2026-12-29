@@ -56,8 +56,13 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 	if err := users.bootstrapFromEnv("", "", "", "alice@example.com:pass123"); err != nil {
 		t.Fatalf("bootstrapFromEnv: %v", err)
 	}
+	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	if err != nil {
+		t.Fatalf("newWorkspaceStore: %v", err)
+	}
+	defer workspaces.Close()
 	auth := newAuthManager(users, "test-secret")
-	srv := newWebServer(jail, store, auth, static)
+	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
 
 	ts := httptest.NewServer(srv.routes())
@@ -134,8 +139,10 @@ func TestOptimisticLockDetectsConflict(t *testing.T) {
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("k", ""))
 	users, _ := newUserStore(jail.dataDir)
 	defer users.Close()
+	workspaces, _ := newWorkspaceStore(jail.dataDir, jail.workspace)
+	defer workspaces.Close()
 	auth := newAuthManager(users, "k")
-	srv := newWebServer(jail, store, auth, static)
+	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
 
 	note := filepath.Join(jail.workspace, "shared.md")
@@ -191,8 +198,10 @@ func TestUserManagementRBAC(t *testing.T) {
 	}
 	defer users.Close()
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("s", ""))
+	workspaces, _ := newWorkspaceStore(jail.dataDir, jail.workspace)
+	defer workspaces.Close()
 	auth := newAuthManager(users, "s")
-	srv := newWebServer(jail, store, auth, static)
+	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
 
 	ts := httptest.NewServer(srv.routes())
@@ -288,5 +297,111 @@ func TestUserManagementRBAC(t *testing.T) {
 	resp, out = doReq(http.MethodDelete, "/api/users/bob@example.com", adminCookies, nil)
 	if resp.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("delete bob failed: %+v", out)
+	}
+}
+
+func TestWorkspaceManagementAndIsolation(t *testing.T) {
+	base := t.TempDir()
+	wsDir := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	static := filepath.Join(base, "static")
+	_ = os.MkdirAll(static, 0o755)
+
+	jail, err := newPathJail(wsDir, data)
+	if err != nil {
+		t.Fatalf("newPathJail: %v", err)
+	}
+	users, _ := newUserStore(jail.dataDir)
+	defer users.Close()
+	// 先在根目录放一篇旧文章，验证首次初始化会自动迁入 /workspace/default
+	_ = os.WriteFile(filepath.Join(jail.workspace, "legacy.md"), []byte("# Legacy"), 0o644)
+
+	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	if err != nil {
+		t.Fatalf("newWorkspaceStore: %v", err)
+	}
+	defer workspaces.Close()
+	if _, err := os.Stat(filepath.Join(workspaces.defaultPath(), "legacy.md")); err != nil {
+		t.Fatalf("expected legacy.md migrated into default workspace: %v", err)
+	}
+	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("ws-secret", ""))
+	auth := newAuthManager(users, "ws-secret")
+	srv := newWebServer(jail, store, auth, workspaces, static)
+	defer srv.shutdown()
+
+	ts := httptest.NewServer(srv.routes())
+	defer ts.Close()
+
+	doReq := func(method, path string, payload any) (*http.Response, map[string]any) {
+		var body []byte
+		if payload != nil {
+			body, _ = json.Marshal(payload)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+
+	// 1. 默认应存在 default 知识库，且位于 /workspace/default
+	resp, out := doReq(http.MethodGet, "/api/workspaces", nil)
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("list workspaces failed: %+v", out)
+	}
+	list := out["workspaces"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("expected 1 default workspace, got %d", len(list))
+	}
+	defWS := list[0].(map[string]any)
+	if filepath.Clean(defWS["path"].(string)) != filepath.Clean(workspaces.defaultPath()) {
+		t.Fatalf("expected default path %s, got %s", workspaces.defaultPath(), defWS["path"])
+	}
+
+	// 2. 创建新知识库「工作笔记」，与 default 平级
+	resp, out = doReq(http.MethodPost, "/api/workspaces", map[string]any{"name": "工作笔记"})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("create workspace failed: %+v", out)
+	}
+	created := out["workspace"].(map[string]any)
+	createdID := created["id"].(string)
+	createdPath := created["path"].(string)
+	if filepath.Dir(createdPath) != filepath.Dir(workspaces.defaultPath()) {
+		t.Fatalf("expected sibling dir, default=%s created=%s", workspaces.defaultPath(), createdPath)
+	}
+
+	// 3. 验证默认知识库与新知识库完全隔离
+	_ = os.WriteFile(filepath.Join(createdPath, "work.md"), []byte("# Work"), 0o644)
+
+	_, defTreeOut := doReq(http.MethodPost, "/api/rpc/fs/list-tree", map[string]any{"args": []any{workspaces.defaultPath()}})
+	defNodes := defTreeOut["data"].([]any)
+	if len(defNodes) != 1 {
+		t.Fatalf("expected only legacy.md in default workspace, got %+v", defNodes)
+	}
+
+	// 4. 重命名知识库
+	resp, out = doReq(http.MethodPatch, "/api/workspaces/"+createdID, map[string]any{"name": "项目文档"})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("rename workspace failed: %+v", out)
+	}
+	if out["workspace"].(map[string]any)["name"] != "项目文档" {
+		t.Fatalf("expected renamed workspace name, got %+v", out)
+	}
+
+	// 5. 不能删除默认知识库
+	resp, out = doReq(http.MethodDelete, "/api/workspaces/default", nil)
+	if resp.StatusCode == http.StatusOK || out["ok"] == true {
+		t.Fatalf("expected deleting default workspace to fail")
+	}
+
+	// 6. 删除新建的知识库成功
+	resp, out = doReq(http.MethodDelete, "/api/workspaces/"+createdID, nil)
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("delete workspace failed: %+v", out)
 	}
 }

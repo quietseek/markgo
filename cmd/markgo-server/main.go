@@ -45,12 +45,18 @@ func main() {
 		log.Fatalf("初始化默认用户失败: %v", err)
 	}
 
+	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	if err != nil {
+		log.Fatalf("加载知识库列表失败: %v", err)
+	}
+	defer workspaces.Close()
+
 	keyFile := filepath.Join(jail.dataDir, ".master.key")
 	secretBox := settings.NewFileOrEnvKeyBox(secretKey, keyFile)
 	store := settings.New(jail.dataDir, secretBox)
 	auth := newAuthManager(users, secretKey)
 
-	srv := newWebServer(jail, store, auth, staticDir)
+	srv := newWebServer(jail, store, auth, workspaces, staticDir)
 	httpSrv := &http.Server{
 		Addr:              addr,
 		Handler:           srv.routes(),

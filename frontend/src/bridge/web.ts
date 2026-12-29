@@ -1,6 +1,7 @@
 // window.markgo 的 Web 服务端实现：通过 HTTP RPC + SSE 与 cmd/markgo-server 通信，不依赖 @wailsio/runtime。
-import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TyporaThemeImport, type UpdateProgress } from '@shared/types'
+import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TyporaThemeImport, type UpdateProgress, type Workspace } from '@shared/types'
 import { toBase64, WEB_SHORTCUTS, writeHtml, writeImage } from './shared'
+import { promptDialog } from '../lib/confirm'
 
 const CLIENT_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -138,6 +139,11 @@ export async function installWebBridge(): Promise<void> {
   const authStatus: AuthStatus = await checkWebAuth().catch(() => ({ authEnabled: false, authenticated: true, user: 'anonymous', role: 'admin' as const }))
   installWebShortcuts(isMac)
   ensureEventStream()
+  if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    const registerSW = () => void navigator.serviceWorker.register('/sw.js').catch(() => {})
+    if (document.readyState === 'complete') registerSW()
+    else window.addEventListener('load', registerSW, { once: true })
+  }
 
   async function userApi<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(path, {
@@ -206,9 +212,15 @@ export async function installWebBridge(): Promise<void> {
       move: (p, dir) => rpc('fs/move', p, dir),
       remove: (p) => rpc('fs/remove', p),
       saveAs: async (content, suggestedName) => {
-        const name = window.prompt('另存为文件名（保存在当前工作区）', suggestedName || '未命名.md')
-        if (!name || !name.trim()) return null
-        return orNull(rpc('fs/save-as', content, name.trim()))
+        const name = await promptDialog({
+          title: '另存为',
+          message: '文件将保存在当前知识库中。',
+          defaultValue: suggestedName || '未命名.md',
+          placeholder: '输入文件名（如 笔记.md）',
+          confirmText: '保存'
+        })
+        if (!name) return null
+        return orNull(rpc('fs/save-as', content, name))
       },
       reveal: async () => {},
       exportHtml: async (html, suggestedName) => {
@@ -351,6 +363,16 @@ export async function installWebBridge(): Promise<void> {
       changePassword: async (oldPassword: string, newPassword: string) => {
         await userApi('POST', '/api/users/me/password', { oldPassword, newPassword })
       }
+    },
+    workspaces: {
+      list: async () => (await userApi<{ workspaces: Workspace[] }>('GET', '/api/workspaces')).workspaces ?? [],
+      create: async (name: string) => (await userApi<{ workspace: Workspace }>('POST', '/api/workspaces', { name })).workspace,
+      rename: async (id: string, name: string) =>
+        (await userApi<{ workspace: Workspace }>('PATCH', `/api/workspaces/${encodeURIComponent(id)}`, { name })).workspace,
+      remove: async (id: string) => {
+        await userApi('DELETE', `/api/workspaces/${encodeURIComponent(id)}`)
+      },
+      onChange: (cb) => on<null>('workspaces:changed', () => cb())
     }
   }
 
