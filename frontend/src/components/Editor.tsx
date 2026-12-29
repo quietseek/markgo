@@ -904,7 +904,24 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
   }
 
   return (
-    <div className="editor-scroll">
+    <>
+      {editor && showToolbar && (
+        <EditorToolbar
+          editor={editor}
+          actions={{
+            link: () => {
+              if (editor.state.selection.empty) editor.chain().focus().extendMarkRange('link').run()
+              openLinkEditor()
+            },
+            math: () => newMathRef.current(true),
+            image: () => pickImage(editor),
+            imageGen: () => openImageGen(editor),
+            mermaidGen: () => openMermaidGen(editor),
+            mermaid: () => insertMermaid(editor)
+          }}
+        />
+      )}
+      <div className="editor-scroll">
       {editor && !readOnly && (
         <FloatingMenu editor={editor} pluginKey={floatingMenuKey} className="bubble-menu floating-menu"
           role="toolbar" aria-label="空段落快捷插入" options={floatingOptions} shouldShow={showFloating} updateDelay={100}>
@@ -1050,22 +1067,6 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
           </BubbleBtn>
         </BubbleMenu>
       )}
-      {editor && showToolbar && (
-        <EditorToolbar
-          editor={editor}
-          actions={{
-            link: () => {
-              if (editor.state.selection.empty) editor.chain().focus().extendMarkRange('link').run()
-              openLinkEditor()
-            },
-            math: () => newMathRef.current(true),
-            image: () => pickImage(editor),
-            imageGen: () => openImageGen(editor),
-            mermaidGen: () => openMermaidGen(editor),
-            mermaid: () => insertMermaid(editor)
-          }}
-        />
-      )}
       <EditorContent editor={editor} className={`editor-content${typewriter ? ' typewriter' : ''}`} />
       {editor && math && <MathPopover key={`${math.from}-${math.to}`} editor={editor} target={math} onClose={() => setMath(null)} />}
       {editor && mermaidGen && <MermaidGenDialog initialPrompt={mermaidGen.prompt} onClose={() => setMermaidGen(null)} onInsert={(code) => {
@@ -1111,7 +1112,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   )
 })
 

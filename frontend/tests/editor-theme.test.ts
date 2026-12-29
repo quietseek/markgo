@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEditorThemeCss, resolveEditorTheme } from '@renderer/lib/editor-theme'
+import { buildEditorThemeCss, compileEditorTheme, resolveEditorTheme } from '@renderer/lib/editor-theme'
 import { themeList } from '@renderer/lib/themes'
 
 const parse = (css: string) => {
@@ -43,5 +43,22 @@ describe('editor themes', () => {
     expect(buildEditorThemeCss('vivid')).toMatch(/h1::after[\s\S]*border-left:26px solid/)
     expect(buildEditorThemeCss('warmred')).toContain('counter(mk-h2, decimal-leading-zero)')
     expect(buildEditorThemeCss('amber')).toContain("content:counter(mk-ol) '、'")
+  })
+
+  it('compiles app-wide UI variables and dark flag for built-in themes', () => {
+    const claude = compileEditorTheme('claude')!
+    expect(claude.dark).toBe(false)
+    expect(claude.bg).toBe('#fdfcf8')
+    expect(claude.css).toContain(':root[data-editor-theme][data-theme]')
+    expect(claude.css).toContain('--bg: #fdfcf8')
+    expect(claude.css).toContain('--primary: #d97757')
+
+    const night = compileEditorTheme('night')!
+    expect(night.dark).toBe(true)
+    expect(night.bg).toBe('#0f1220')
+    expect(night.css).toContain('--bg: #0f1220')
+    expect(night.css).toContain('color-scheme: dark')
+
+    expect(compileEditorTheme('no-such-theme')).toBeNull()
   })
 })

@@ -110,9 +110,10 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 0 10px;
+  background: var(--surface);
   --wails-draggable: no-drag;
   user-select: none;
-  border-bottom: 1px solid transparent;
+  border-bottom: 1px solid var(--border);
 }
 /* Arm native dragging while pressed. On release, let React handle dblclick
    instead of Wails applying the macOS titlebar maximise/minimise preference. */
@@ -1041,10 +1042,10 @@ textarea {
 
 /* ---------- 顶部操作栏 ---------- */
 .editor-toolbar {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 5;
-  background: var(--bg);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   user-select: none;
 }
@@ -1786,6 +1787,7 @@ textarea {
   padding: 0 16px;
   font-size: 11px;
   color: var(--text-muted);
+  background: var(--surface);
   border-top: 1px solid var(--border);
   white-space: nowrap;
   /* 窄窗口裁掉横向溢出，排版菜单仍可向上展开 */
@@ -3405,8 +3407,8 @@ textarea {
 /* ---------- 编辑区宽度 ---------- */
 .width-switch {
   display: inline-flex;
-  padding: 1px;
-  border-radius: 5px;
+  padding: 2px;
+  border-radius: 6px;
   background: var(--surface-hover);
 }
 .width-switch button {
@@ -3421,7 +3423,7 @@ textarea {
 .width-switch button.active {
   background: var(--bg);
   color: var(--text-strong);
-  box-shadow: 0 0 0 1px var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--border);
 }
 .layout-native-row {
   display: flex;
@@ -3490,27 +3492,6 @@ textarea {
 }
 .mk-themed .prose-editor {
   font-size: 16px;
-}
-/* 深色界面下，浅色纸面中的代码高亮仍使用浅色配色 */
-:root[data-theme='dark'] .mk-themed .hljs-keyword,
-:root[data-theme='dark'] .mk-themed .hljs-selector-tag,
-:root[data-theme='dark'] .mk-themed .hljs-built_in {
-  color: #a626a4;
-}
-:root[data-theme='dark'] .mk-themed .hljs-string,
-:root[data-theme='dark'] .mk-themed .hljs-attr {
-  color: #50a14f;
-}
-:root[data-theme='dark'] .mk-themed .hljs-number,
-:root[data-theme='dark'] .mk-themed .hljs-literal {
-  color: #986801;
-}
-:root[data-theme='dark'] .mk-themed .hljs-title {
-  color: #4078f2;
-}
-:root[data-theme='dark'] .mk-themed .hljs-type,
-:root[data-theme='dark'] .mk-themed .hljs-variable {
-  color: #c18401;
 }
 /* ---------- 下拉选择框（components/Select.tsx） ---------- */
 .select-trigger {

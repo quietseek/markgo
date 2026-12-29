@@ -225,7 +225,7 @@ export async function installBridge(): Promise<void> {
       routeOpen: (path, kind, forceNew = false) => call('RouteOpen', path, kind, forceNew),
       completeClose: (saved) => call('CompleteClose', saved),
       onCloseRequest: (cb) => on<null>('window:close-request', cb),
-      setDark: (dark) => void call('SetDark', dark),
+      setDark: (dark, bg = '') => void call('SetDark', dark, bg),
       minimize: () => void call('Minimize'),
       toggleMaximize: () => void call('ToggleMaximize'),
       toggleFullscreen: () => void call('ToggleFullscreen'),

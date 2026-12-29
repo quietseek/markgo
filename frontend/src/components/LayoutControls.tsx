@@ -50,7 +50,12 @@ export function LayoutControls({ settings, onChange }: Props) {
                 原生样式
                 {native && <Check size={13} />}
               </button>
-              <CapsuleSwitch title="界面外观" options={APPEARANCES} value={settings.appearance} onChange={(appearance) => onChange({ appearance })} />
+              <CapsuleSwitch
+                title="界面外观"
+                options={APPEARANCES}
+                value={settings.appearance}
+                onChange={(appearance) => onChange(native ? { appearance } : { appearance, editorTheme: EDITOR_THEME_DEFAULT })}
+              />
             </div>
             <div className="menu-sep" />
             <div className="layout-grid">

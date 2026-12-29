@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -230,11 +231,26 @@ func (b *Bridge) NativeControls(ctx context.Context) bool {
 	return b.nativeControls
 }
 
-func (b *Bridge) SetDark(ctx context.Context, dark bool) {
+func parseHexRGB(s string) (application.RGBA, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return application.RGBA{}, false
+	}
+	v, err := strconv.ParseUint(s[1:], 16, 32)
+	if err != nil {
+		return application.RGBA{}, false
+	}
+	return application.NewRGB(uint8(v>>16), uint8(v>>8), uint8(v)), true
+}
+
+func (b *Bridge) SetDark(ctx context.Context, dark bool, bgHex string) {
 	b = b.session(ctx)
 
 	if b.window != nil {
-		b.window.SetBackgroundColour(map[bool]application.RGBA{true: darkBg, false: lightBg}[dark])
+		bg := map[bool]application.RGBA{true: darkBg, false: lightBg}[dark]
+		if parsed, ok := parseHexRGB(bgHex); ok {
+			bg = parsed
+		}
+		b.window.SetBackgroundColour(bg)
 	}
 }
 
