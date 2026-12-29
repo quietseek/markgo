@@ -22,6 +22,13 @@ describe('h1BreakCss', () => {
     expect(css).not.toContain(':nth-child(3)')
     expect(css).toContain(':nth-child(5)')
   })
+  it('ignores TipTap ReactNodeView wrapped front matter before the first h1', () => {
+    const css = h1BreakCss(
+      editor('<div class="react-renderer node-frontMatter"><div class="front-matter">元信息 title: x</div></div><h1>A</h1><p>x</p><h1>B</h1>')
+    )
+    expect(css).not.toContain(':nth-child(2)')
+    expect(css).toContain(':nth-child(4)')
+  })
   it('breaks before the first h1 when content precedes it', () => {
     expect(h1BreakCss(editor('<p>intro</p><h1>A</h1>'))).toContain(':nth-child(2)')
   })

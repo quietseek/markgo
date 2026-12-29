@@ -117,6 +117,7 @@ export function ExportDialog({ markdown, docPath, isScratch, title, config: init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const isWeb = (api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web'
   const format = formats.find((f) => f.id === config.lastFormat) ?? formats[0]
   const isPdf = format?.id === 'pdf'
   // 深色主题下打印出的 PDF 是深色背景，不允许导出
@@ -190,7 +191,7 @@ export function ExportDialog({ markdown, docPath, isScratch, title, config: init
             </nav>
             <div className="export-options">
               <ExportOptions config={config} onChange={onChange} format={format} onPick={pick} />
-              {pandoc?.found && !isPdf && (
+              {!isWeb && pandoc?.found && !isPdf && (
                 <Group title="Pandoc">
                   <Row label="程序位置" desc={`${pandoc.version ? `版本 ${pandoc.version} · ` : ''}${pandoc.path}`} stack>
                     <div className="export-path">
@@ -342,29 +343,33 @@ export function ExportOptions({
       </Group>
     )}
 
-    <Group title="通用">
-      {!isPdf && (
-        <>
-          <Row label="生成目录">
-            <Switch checked={config.toc} onChange={(toc) => onChange({ toc })} />
+    {(!isPdf || !isWeb) && (
+      <Group title="通用">
+        {!isPdf && (
+          <>
+            <Row label="生成目录">
+              <Switch checked={config.toc} onChange={(toc) => onChange({ toc })} />
+            </Row>
+            <Row label="标题编号" desc="为各级标题加上 1、1.1 这样的编号">
+              <Switch checked={config.numberSections} onChange={(numberSections) => onChange({ numberSections })} />
+            </Row>
+          </>
+        )}
+        {!isWeb && (
+          <Row label="导出后">
+            <Segmented
+              value={config.afterExport}
+              options={[
+                ['none', '不处理'],
+                ['open', '打开文件'],
+                ['reveal', '在文件夹中显示']
+              ]}
+              onChange={(afterExport) => onChange({ afterExport })}
+            />
           </Row>
-          <Row label="标题编号" desc="为各级标题加上 1、1.1 这样的编号">
-            <Switch checked={config.numberSections} onChange={(numberSections) => onChange({ numberSections })} />
-          </Row>
-        </>
-      )}
-      <Row label="导出后">
-        <Segmented
-          value={config.afterExport}
-          options={[
-            ['none', '不处理'],
-            ['open', '打开文件'],
-            ['reveal', '在文件夹中显示']
-          ]}
-          onChange={(afterExport) => onChange({ afterExport })}
-        />
-      </Row>
-    </Group>
+        )}
+      </Group>
+    )}
 
     {!isPdf && (
       <Group title="高级">
@@ -389,6 +394,7 @@ export function ExportOptions({
 
 /** 「设置 → 导出」：选择格式查看其选项，以及 Pandoc 的检测与位置 */
 export function ExportSettings({ config, onChange }: { config: ExportConfig; onChange(patch: Partial<ExportConfig>): void }) {
+  const isWeb = (api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web'
   const [formats, setFormats] = useState<ExportFormat[]>([])
   const [pandoc, setPandoc] = useState<PandocInfo | null>(null)
   const [detecting, setDetecting] = useState(false)
@@ -419,50 +425,52 @@ export function ExportSettings({ config, onChange }: { config: ExportConfig; onC
 
   return (
     <>
-      <Group title="Pandoc">
-        <Row
-          label="状态"
-          desc={
-            !pandoc
-              ? '正在检测…'
-              : pandoc.found
-                ? `已安装 Pandoc ${pandoc.version}`
-                : (api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web'
-                  ? 'Web 端原生支持导出排版 HTML 与浏览器打印 PDF；如需导出 Word、EPUB 等格式，请在构建 Docker 镜像时设置 INSTALL_PANDOC=1'
+      {(!isWeb || pandoc?.found) && (
+        <Group title="Pandoc">
+          <Row
+            label="状态"
+            desc={
+              !pandoc
+                ? '正在检测…'
+                : pandoc.found
+                  ? `已安装 Pandoc ${pandoc.version}`
                   : pandoc.error || '未检测到 Pandoc：导出 Word、EPUB 等格式需先安装（导出时会显示安装方法），PDF 无需 Pandoc'
-          }
-        >
-          <button className="btn sm" disabled={detecting} onClick={() => detect(config.pandocPath)}>
-            {detecting ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} 重新检测
-          </button>
-        </Row>
-        {(api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && pandoc && !pandoc.found && (
-          <Row label="安装 Pandoc" stack>
-            <InstallButton tool="pandoc" onDetect={() => detect(config.pandocPath)} done={(p) => p.found} />
+            }
+          >
+            <button className="btn sm" disabled={detecting} onClick={() => detect(config.pandocPath)}>
+              {detecting ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} 重新检测
+            </button>
           </Row>
-        )}
-        {(api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' && (
-          <Row label="程序位置" desc={pandoc?.found ? pandoc.path : '留空时自动查找'} stack>
-            <div className="export-path">
-              <input
-                value={config.pandocPath}
-                onChange={(e) => onChange({ pandocPath: e.target.value })}
-                onBlur={() => detect(config.pandocPath)}
-                placeholder="留空自动查找"
-                spellCheck={false}
-              />
-              <button className="btn sm" onClick={() => pick('pandoc', 'pandocPath')}>
-                选择…
-              </button>
-            </div>
+          {!isWeb && pandoc && !pandoc.found && (
+            <Row label="安装 Pandoc" stack>
+              <InstallButton tool="pandoc" onDetect={() => detect(config.pandocPath)} done={(p) => p.found} />
+            </Row>
+          )}
+          {!isWeb && (
+            <Row label="程序位置" desc={pandoc?.found ? pandoc.path : '留空时自动查找'} stack>
+              <div className="export-path">
+                <input
+                  value={config.pandocPath}
+                  onChange={(e) => onChange({ pandocPath: e.target.value })}
+                  onBlur={() => detect(config.pandocPath)}
+                  placeholder="留空自动查找"
+                  spellCheck={false}
+                />
+                <button className="btn sm" onClick={() => pick('pandoc', 'pandocPath')}>
+                  选择…
+                </button>
+              </div>
+            </Row>
+          )}
+        </Group>
+      )}
+      {formats.length > 1 && (
+        <Group title="格式选项">
+          <Row label="查看格式" desc="各格式的选项分别保存，导出时使用">
+            <Select value={format?.id ?? ''} onChange={setFormatId} options={formats.map((f) => ({ value: f.id, label: f.label, hint: `.${f.ext}` }))} />
           </Row>
-        )}
-      </Group>
-      <Group title="格式选项">
-        <Row label="查看格式" desc="各格式的选项分别保存，导出时使用">
-          <Select value={format?.id ?? ''} onChange={setFormatId} options={formats.map((f) => ({ value: f.id, label: f.label, hint: `.${f.ext}` }))} />
-        </Row>
-      </Group>
+        </Group>
+      )}
       <ExportOptions config={config} onChange={onChange} format={format} onPick={pick} />
     </>
   )

@@ -8,8 +8,10 @@ services:
         NODE_IMAGE: mirror.gcr.io/library/node:22-alpine
         GO_IMAGE: mirror.gcr.io/library/golang:1.26-alpine
         RUNTIME_IMAGE: mirror.gcr.io/library/alpine:3.21
-        # 如需支持 Word / EPUB 等 Pandoc 格式导出，改为 1
-        INSTALL_PANDOC: "0"
+        # 默认 1（内置 pandoc-cli 支持 Word / EPUB / PPTX 等全部导出格式）；本地快速开发或极简镜像可在 .env 中设 INSTALL_PANDOC=0
+        INSTALL_PANDOC: "${INSTALL_PANDOC:-1}"
+        # Alpine 软件源镜像加速（留空使用官方 dl-cdn.alpinelinux.org；国内可在 .env 中设 https://mirrors.aliyun.com）
+        ALPINE_MIRROR: "${ALPINE_MIRROR:-}"
     container_name: markgo
     ports:
       - "8080:8080"

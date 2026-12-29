@@ -748,7 +748,11 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 
 	// ---------- 导出 ----------
 	case "export/formats":
-		return export.Formats, nil
+		if export.Detect(s.store.Get().Export.PandocPath).Found {
+			return export.Formats, nil
+		}
+		// 容器未安装 Pandoc 时仅返回无需 Pandoc 的 PDF 格式，避免 Web 端展示不可用格式
+		return export.Formats[:1], nil
 	case "export/pandoc-status":
 		p, _ := decodeArg[string](args, 0)
 		return export.Detect(p), nil

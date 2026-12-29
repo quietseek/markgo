@@ -5064,6 +5064,9 @@ textarea {
   .right-panel,
   .statusbar,
   .editor-toolbar,
+  .web-tabs-bar,
+  .web-sidebar-btn,
+  .web-sidebar-float,
   .document-tabs,
   .find-bar,
   .draft-banner,
@@ -5075,6 +5078,7 @@ textarea {
   .bubble-menu,
   .table-menu,
   .slash-menu,
+  .node-frontMatter,
   .front-matter,
   .html-edit,
   .html-block-editor,
@@ -5102,8 +5106,10 @@ textarea {
     background: transparent !important;
   }
   .editor-content,
-  .editor-content.typewriter {
+  .editor-content.typewriter,
+  .prose-editor {
     max-width: none !important;
+    min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
   }

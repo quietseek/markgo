@@ -19,11 +19,12 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /markgo-server ./cmd/markgo-server
 
-# 3. 轻量运行镜像（如需 Pandoc 导出可在构建时传 --build-arg INSTALL_PANDOC=1）
+# 3. 运行镜像（默认内置 pandoc-cli 支持全部导出格式；本地开发或需极简镜像可传 --build-arg INSTALL_PANDOC=0）
 FROM ${RUNTIME_IMAGE}
-ARG INSTALL_PANDOC=0
-RUN apk add --no-cache ca-certificates tzdata wget \
- && if [ "$INSTALL_PANDOC" = "1" ]; then apk add --no-cache pandoc; fi \
+ARG INSTALL_PANDOC=1
+ARG ALPINE_MIRROR=""
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i "s|https://dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; fi \
+ && apk add --no-cache ca-certificates tzdata wget $([ "$INSTALL_PANDOC" = "1" ] && echo pandoc-cli) \
  && mkdir -p /workspace /data /app/frontend/dist
 
 WORKDIR /app

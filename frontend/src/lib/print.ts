@@ -43,9 +43,10 @@ export function isDarkTheme(): boolean {
   return document.documentElement.dataset.theme === 'dark'
 }
 
-/** 是否为有内容的正文块（不计 front matter 与空段落） */
+/** 是否为有内容的正文块（不计 front matter 及其 ReactNodeView 外壳与空段落） */
 function hasContent(el: Element): boolean {
-  if (el.matches('.front-matter, .html-block.is-comment, .html-block.is-blocked, .html-block.is-empty-html')) return false
+  if (el.matches('.node-frontMatter, .front-matter, .html-block.is-comment, .html-block.is-blocked, .html-block.is-empty-html')) return false
+  if (el.querySelector(':scope > .front-matter, :scope > .html-block.is-comment, :scope > .html-block.is-blocked, :scope > .html-block.is-empty-html')) return false
   return !!el.textContent?.trim() || !!el.querySelector('img, svg, table, hr, iframe, video') || el.matches('hr, table')
 }
 
@@ -65,17 +66,45 @@ export function h1BreakCss(root: Element | null): string {
 }
 
 /**
- * 在打印样式就绪后执行 run（调用 Go 侧生成 PDF），结束后恢复。
- * 页面大小与边距由 Go 侧的打印设置决定，这里不写 @page，以免与之叠加。
+ * 在打印样式就绪后执行 run（桌面端调用 Go 侧生成 PDF，Web 端调用浏览器打印），结束后恢复。
+ * 桌面端页面大小与边距由 Go 侧打印设置决定，不写 @page；Web 端通过 @page 应用纸张与边距配置。
  */
-export async function withPrintStyle<T>(config: Pick<ExportConfig, 'pageBreakH1'>, run: () => Promise<T>): Promise<T> {
+export async function withPrintStyle<T>(
+  config: Pick<ExportConfig, 'pageBreakH1'> & Partial<Pick<ExportConfig, 'paperSize' | 'landscape' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight'>>,
+  run: () => Promise<T>
+): Promise<T> {
   let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null
   if (!el) {
     el = document.createElement('style')
     el.id = STYLE_ID
     document.head.appendChild(el)
   }
-  el.textContent = config.pageBreakH1 ? h1BreakCss(document.querySelector('.prose-editor')) : ''
+  const rules: string[] = []
+  if (
+    window.markgo?.capabilities?.runtime === 'web' &&
+    config.paperSize &&
+    config.marginTop != null &&
+    config.marginBottom != null &&
+    config.marginLeft != null &&
+    config.marginRight != null
+  ) {
+    const layout = pageLayout({
+      paperSize: config.paperSize,
+      landscape: !!config.landscape,
+      marginTop: config.marginTop,
+      marginBottom: config.marginBottom,
+      marginLeft: config.marginLeft,
+      marginRight: config.marginRight
+    })
+    if (layout.valid) {
+      rules.push(`@page { size: ${layout.width}mm ${layout.height}mm; margin: ${layout.top}mm ${layout.right}mm ${layout.bottom}mm ${layout.left}mm; }`)
+    }
+  }
+  if (config.pageBreakH1) {
+    const br = h1BreakCss(document.querySelector('.prose-editor'))
+    if (br) rules.push(br)
+  }
+  el.textContent = rules.join('\n')
   // 不打印光标与选区
   ;(document.activeElement as HTMLElement | null)?.blur()
   window.getSelection()?.removeAllRanges()
