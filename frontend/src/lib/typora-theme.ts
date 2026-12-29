@@ -6,6 +6,10 @@
  * 代码块：Typora 的 CodeMirror 高亮类名（.cm-keyword 等）映射为 highlight.js 类名。
  */
 
+import { declText, deriveUiTheme, parseColor, type CssDecl } from './ui-theme'
+
+export { parseColor }
+
 /** 编辑区容器（相当于 Typora 的 html / body） */
 export const PANE_SCOPE = '.mk-typora'
 /** 写作区（相当于 Typora 的 #write） */
@@ -14,6 +18,7 @@ export const DOC_SCOPE = '.mk-typora .prose-editor'
 export interface CompiledTheme {
   css: string
   dark: boolean
+  bg: string
 }
 
 // ---------- CSS 解析 ----------
@@ -106,7 +111,7 @@ function splitTop(s: string, sep: string): string[] {
   return out.map((x) => x.trim()).filter(Boolean)
 }
 
-type Decl = [prop: string, value: string]
+type Decl = CssDecl
 
 function parseDecls(body: string): Decl[] {
   return splitTop(body, ';')
@@ -116,8 +121,6 @@ function parseDecls(body: string): Decl[] {
     })
     .filter((d): d is Decl => !!d && !!d[0] && !!d[1])
 }
-
-const declText = (decls: Decl[]) => decls.map(([p, v]) => `${p}: ${v}`).join('; ')
 
 // ---------- 选择器改写 ----------
 
@@ -189,90 +192,6 @@ export function mapSelector(sel: string): MappedSelector {
 
 // ---------- 颜色 ----------
 
-type Rgb = [number, number, number]
-
-const NAMED: Record<string, Rgb> = {
-  white: [255, 255, 255],
-  black: [0, 0, 0],
-  gray: [128, 128, 128],
-  grey: [128, 128, 128],
-  silver: [192, 192, 192],
-  whitesmoke: [245, 245, 245],
-  snow: [255, 250, 250],
-  ivory: [255, 255, 240],
-  linen: [250, 240, 230],
-  beige: [245, 245, 220],
-  floralwhite: [255, 250, 240],
-  ghostwhite: [248, 248, 255],
-  oldlace: [253, 245, 230],
-  seashell: [255, 245, 238],
-  gainsboro: [220, 220, 220],
-  lightgray: [211, 211, 211],
-  lightgrey: [211, 211, 211],
-  darkgray: [169, 169, 169],
-  darkgrey: [169, 169, 169],
-  dimgray: [105, 105, 105],
-  dimgrey: [105, 105, 105],
-  navy: [0, 0, 128],
-  red: [255, 0, 0],
-  blue: [0, 0, 255],
-  green: [0, 128, 0]
-}
-
-function hslToRgb(h: number, s: number, l: number): Rgb {
-  const k = (n: number) => (n + h / 30) % 12
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
-  return [f(0) * 255, f(8) * 255, f(4) * 255].map(Math.round) as Rgb
-}
-
-export function parseColor(input: string): Rgb | null {
-  const c = input.trim().toLowerCase()
-  if (NAMED[c]) return NAMED[c]
-  let m = /^#([0-9a-f]{3,8})$/.exec(c)
-  if (m) {
-    let h = m[1]
-    if (h.length === 3 || h.length === 4) h = [...h].map((x) => x + x).join('')
-    if (h.length !== 6 && h.length !== 8) return null
-    if (h.length === 8 && parseInt(h.slice(6), 16) === 0) return null
-    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as Rgb
-  }
-  m = /^rgba?\(([^)]+)\)$/.exec(c)
-  if (m) {
-    const parts = m[1].split(/[\s,/]+/).filter(Boolean)
-    if (parts.length >= 4 && parseFloat(parts[3]) === 0) return null
-    const v = parts.slice(0, 3).map((p) => (p.endsWith('%') ? (parseFloat(p) * 255) / 100 : parseFloat(p)))
-    return v.length === 3 && v.every((x) => !isNaN(x)) ? (v.map(Math.round) as Rgb) : null
-  }
-  m = /^hsla?\(([^)]+)\)$/.exec(c)
-  if (m) {
-    const [h, s, l] = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat)
-    return [h, s, l].every((x) => !isNaN(x)) ? hslToRgb(h, s / 100, l / 100) : null
-  }
-  return null
-}
-
-/** 从 background 等简写中取出第一个能识别的颜色 */
-function findColor(value: string): Rgb | null {
-  const whole = parseColor(value)
-  if (whole) return whole
-  for (const token of value.match(/#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)|\b[a-z]+\b/gi) || []) {
-    const c = parseColor(token)
-    if (c) return c
-  }
-  return null
-}
-
-const hex = (c: Rgb) => '#' + c.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('')
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb
-function luminance(c: Rgb): number {
-  const [r, g, b] = c.map((x) => {
-    const v = x / 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
 /** 展开 var(--x, fallback) */
 function resolveVars(value: string, vars: Record<string, string>, depth = 0): string {
   if (depth > 8) return value
@@ -283,36 +202,19 @@ function resolveVars(value: string, vars: Record<string, string>, depth = 0): st
 }
 
 /** 由主题颜色推导应用界面的颜色变量 */
-export function deriveUiVars(vars: Record<string, string>, pageBg?: string, pageText?: string): { dark: boolean; decls: Decl[] } {
-  const color = (v?: string) => (v ? findColor(resolveVars(v, vars)) : null)
-  const bg = color(vars['--bg-color']) ?? color(pageBg) ?? ([255, 255, 255] as Rgb)
-  const dark = luminance(bg) < 0.18
-  const text = color(vars['--text-color']) ?? color(pageText) ?? ((dark ? [221, 221, 221] : [51, 51, 51]) as Rgb)
-  const extreme: Rgb = dark ? [255, 255, 255] : [0, 0, 0]
-  const surface = color(vars['--side-bar-bg-color']) ?? mix(bg, text, 0.035)
-  const decls: Decl[] = [
-    ['--bg', hex(bg)],
-    ['--surface', hex(surface)],
-    ['--surface-muted', hex(mix(bg, text, 0.045))],
-    ['--surface-hover', hex(mix(surface, text, 0.07))],
-    ['--surface-active', hex(mix(surface, text, 0.12))],
-    ['--text', hex(text)],
-    ['--text-strong', hex(mix(text, extreme, 0.35))],
-    ['--text-muted', hex(mix(text, bg, 0.42))],
-    ['--ghost', hex(mix(text, bg, 0.62))],
-    ['--border', hex(mix(bg, text, 0.1))],
-    ['--border-strong', hex(mix(bg, text, 0.17))]
-  ]
-  const accent = color(vars['--primary-color'])
-  if (accent) {
-    const fg: Rgb = luminance(accent) > 0.45 ? [17, 17, 17] : [255, 255, 255]
-    decls.push(['--primary', hex(accent)], ['--primary-hover', hex(mix(accent, extreme, 0.12))], ['--primary-fg', hex(fg)])
-  } else {
-    const strong = mix(text, extreme, 0.35)
-    decls.push(['--primary', hex(strong)], ['--primary-hover', hex(mix(strong, extreme, 0.2))], ['--primary-fg', hex(bg)])
-  }
-  if (vars['--monospace']) decls.push(['--mono', vars['--monospace']])
-  return { dark, decls }
+export function deriveUiVars(vars: Record<string, string>, pageBg?: string, pageText?: string, linkColor?: string) {
+  const resolve = (v?: string) => (v ? resolveVars(v, vars) : undefined)
+  return deriveUiTheme({
+    bg: resolve(vars['--bg-color']) ?? resolve(pageBg),
+    surface: resolve(vars['--side-bar-bg-color']),
+    surfaceHover: resolve(vars['--item-hover-bg-color']),
+    surfaceActive: resolve(vars['--active-file-bg-color']),
+    text: resolve(vars['--text-color']) ?? resolve(pageText),
+    accent: resolve(vars['--primary-color']) ?? resolve(vars['--active-file-border-color']) ?? resolve(linkColor),
+    border: resolve(vars['--window-border']),
+    selection: resolve(vars['--select-text-bg-color']),
+    mono: resolve(vars['--monospace'])
+  })
 }
 
 // ---------- 编译 ----------
@@ -345,6 +247,7 @@ export function compileTyporaTheme(source: string): CompiledTheme {
   let pageBg: string | undefined
   let pageText: string | undefined
   let writeBg: string | undefined
+  let linkColor: string | undefined
 
   const emitRules = (list: CssNode[], top: boolean): string[] => {
     const out: string[] = []
@@ -385,15 +288,22 @@ export function compileTyporaTheme(source: string): CompiledTheme {
         if (top) for (const [p, v] of kept) if (/^background/.test(p)) writeBg = v
         if (kept.length) out.push(`${DOC_SCOPE} { ${declText(kept)} }`)
       }
-      if (others.length) out.push(`${others.map((m) => m.selector).join(',\n')} { ${declText(decls)} }`)
+      if (others.length) {
+        if (top && !linkColor && others.some((m) => m.selector === `${DOC_SCOPE} a`)) {
+          for (const [p, v] of decls) if (p === 'color') linkColor = v
+        }
+        out.push(`${others.map((m) => m.selector).join(',\n')} { ${declText(decls)} }`)
+      }
     }
     return out
   }
 
   const rules = emitRules(nodes, true)
-  const ui = deriveUiVars(vars, pageBg ?? writeBg, pageText)
-  const css = [`:root[data-typora][data-theme] { ${declText(ui.decls)} }`, BASE_CSS, ...rules, AFTER_CSS].join('\n')
-  return { css, dark: ui.dark }
+  const ui = deriveUiVars(vars, pageBg ?? writeBg, pageText, linkColor)
+  const parts = [`:root[data-typora][data-theme] { ${declText(ui.decls)} }`]
+  if (ui.selection) parts.push(`:root[data-typora] ::selection { background: ${ui.selection}; }`)
+  parts.push(BASE_CSS, ...rules, AFTER_CSS)
+  return { css: parts.join('\n'), dark: ui.dark, bg: ui.bg }
 }
 
 // ---------- 加载 ----------

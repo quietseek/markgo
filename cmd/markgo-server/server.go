@@ -33,7 +33,7 @@ import (
 	"github.com/quietseek/markgo/internal/wechat"
 )
 
-const serverVersion = "0.7.6"
+const serverVersion = "0.7.8"
 
 type clientSession struct {
 	id        string

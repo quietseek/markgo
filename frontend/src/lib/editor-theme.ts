@@ -7,11 +7,18 @@
  */
 import { scaledStyle } from './render'
 import { themes, tokenHeadingOptions } from './themes'
+import { declText, deriveUiTheme, type UiPalette } from './ui-theme'
 
 export const EDITOR_THEME_DEFAULT = 'default'
 export const EDITOR_THEME_SYNC = 'sync'
 
 const ROOT = '.mk-themed .ProseMirror'
+
+export interface CompiledEditorTheme {
+  css: string
+  dark: boolean
+  bg: string
+}
 
 /** 'sync' 跟随排版主题；'default' 或未知主题返回 null（使用原生编辑器样式） */
 export function resolveEditorTheme(editorTheme: string, layoutTheme: string): string | null {
@@ -19,10 +26,45 @@ export function resolveEditorTheme(editorTheme: string, layoutTheme: string): st
   return themes[key] ? key : null
 }
 
-const PAPER_VARS_LIGHT =
-  '--text:#555;--text-strong:#2b2b2b;--text-muted:#999;--surface-hover:#f3f3f3;--surface-muted:#f8f8f8;--border:#eee;--border-strong:#ddd;--ghost:#c0c0c0;--mark:#fff1a8;--primary:#1a1c1e;caret-color:#222'
-const PAPER_VARS_DARK =
-  '--text:#d5dbff;--text-strong:#e9ecff;--text-muted:#8a93c4;--surface-hover:#23294a;--surface-muted:#171b2f;--border:#2f3763;--border-strong:#3a4270;--ghost:#5a6190;--mark:#5c4d12;--primary:#cbd5ff;caret-color:#e9ecff'
+/** 内置主题整机外壳色板微调（与主题自身的纸面、正文、强调色保持协调） */
+const BUILTIN_UI_PALETTES: Record<string, UiPalette> = {
+  claude: { bg: '#fdfcf8', surface: '#f5f4ef', accent: '#d97757' },
+  minimal: { bg: '#ffffff', surface: '#f9fafb', accent: '#111827' },
+  night: { bg: '#0f1220', surface: '#15192c', surfaceMuted: '#171b2f', accent: '#7c8cff', border: '#2f3763' },
+  simple: { bg: '#ffffff', surface: '#f6f8fc', accent: '#3e7bfa' },
+  elegant: { bg: '#fff8ee', surface: '#f6ede0', accent: '#b08968' },
+  vivid: { bg: '#ffffff', surface: '#fff6f5', accent: '#f1665d' },
+  amber: { bg: '#fffdf9', surface: '#faf2e6', accent: '#c8722a' },
+  green: { bg: '#fcfef9', surface: '#f2f7ec', accent: '#5a9a2e' },
+  health: { bg: '#f4faf7', surface: '#eaf4ef', accent: '#0f8f67' },
+  magazine: { bg: '#ffffff', surface: '#fdf5f5', accent: '#c23a3a' },
+  retro: { bg: '#fbf6ec', surface: '#f2e8d5', accent: '#8b6a35' },
+  ocean: { bg: '#f9fefe', surface: '#eef8f7', accent: '#0e9594' },
+  tech: { bg: '#fbfdff', surface: '#f0f5fc', accent: '#1456c5' },
+  newspaper: { bg: '#fcfbf9', surface: '#f3f2ee', accent: '#333333' },
+  warmred: { bg: '#fffcfa', surface: '#f8efe8', accent: '#c0392b' }
+}
+
+function readStyleProp(style: string | undefined, prop: string): string | undefined {
+  if (!style) return undefined
+  const re = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i')
+  return re.exec(style)?.[1]?.trim()
+}
+
+export function deriveEditorUiTheme(themeKey: string) {
+  const theme = themes[themeKey]
+  if (!theme) return null
+  const preset = BUILTIN_UI_PALETTES[themeKey] ?? {}
+  return deriveUiTheme({
+    bg: preset.bg ?? readStyleProp(theme.section, 'background'),
+    surface: preset.surface,
+    surfaceMuted: preset.surfaceMuted ?? readStyleProp(theme.styles.pre, 'background'),
+    text: preset.text ?? readStyleProp(theme.section, 'color') ?? readStyleProp(theme.styles.p, 'color'),
+    accent: preset.accent ?? theme.accent ?? readStyleProp(theme.styles.a, 'color'),
+    border: preset.border,
+    mark: preset.mark ?? readStyleProp(theme.styles.mark, 'background')
+  })
+}
 
 const decl = (style: string) =>
   style
@@ -39,14 +81,9 @@ export function buildEditorThemeCss(themeKey: string, fontOffset = 0, spacingOff
   const scale = (s: string) => scaledStyle(s, fontOffset, spacingOffset)
   const css: string[] = []
 
-  // 文章“纸面”：白底卡片，主题若定义了背景（暗夜、复古等）会覆盖。
-  // 纸面内重设界面色变量，避免应用深色模式的颜色落到浅色纸面上。
-  const dark = themeKey === 'night'
+  // 整机已应用主题变量，编辑区直接融入背景；主题自带纹理/底色（如健康绿网格）仍保留
   css.push(
-    rule(
-      [ROOT],
-      `${dark ? PAPER_VARS_DARK : PAPER_VARS_LIGHT};background:#ffffff;color:#222;padding:32px 28px 48px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,0.06),0 0 0 1px rgba(0,0,0,0.04);min-height:60vh`
-    ),
+    rule([ROOT], 'background:transparent;color:var(--text);caret-color:var(--text-strong);padding:24px 24px 48px;border-radius:8px;min-height:60vh'),
     rule([ROOT], scale(theme.section)),
     // 主题未定义的元素与发布效果一致：继承正文颜色
     rule([`${ROOT} strong`, `${ROOT} b`, `${ROOT} em`, `${ROOT} a`], 'color:inherit')
@@ -71,6 +108,19 @@ export function buildEditorThemeCss(themeKey: string, fontOffset = 0, spacingOff
 
   css.push(...decorations(themeKey, scale))
   return css.join('\n\n')
+}
+
+/** 编译内置主题为整机生效样式（:root 外壳变量 + 编辑区排版规则） */
+export function compileEditorTheme(themeKey: string, fontOffset = 0, spacingOffset = 0): CompiledEditorTheme | null {
+  const ui = deriveEditorUiTheme(themeKey)
+  if (!ui) return null
+  const bodyCss = buildEditorThemeCss(themeKey, fontOffset, spacingOffset)
+  const rootRule = `:root[data-editor-theme][data-theme] {\n  ${declText(ui.decls)};\n}`
+  return {
+    css: `${rootRule}\n\n${bodyCss}`,
+    dark: ui.dark,
+    bg: ui.bg
+  }
 }
 
 function decorations(themeKey: string, scale: (s: string) => string): string[] {

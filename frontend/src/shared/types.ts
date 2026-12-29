@@ -876,7 +876,7 @@ export interface MarkGoApi {
     routeOpen(path: string, kind: 'file' | 'workspace', forceNew?: boolean): Promise<boolean>
     completeClose(saved: boolean): Promise<void>
     onCloseRequest(cb: () => void): () => void
-    setDark(dark: boolean): void
+    setDark(dark: boolean, bg?: string): void
     minimize(): void
     toggleMaximize(): void
     toggleFullscreen(): void

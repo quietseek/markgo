@@ -82,8 +82,29 @@ describe('compileTyporaTheme', () => {
   it('浅色主题没有变量时由 body 推导', () => {
     const r = compileTyporaTheme('body { background: #fffdf8; color: rgb(51, 51, 51) }')
     expect(r.dark).toBe(false)
+    expect(r.bg).toBe('#fffdf8')
     expect(r.css).toContain('--bg: #fffdf8')
     expect(r.css).toContain('--text: #333333')
+  })
+  it('扩展提取侧栏交互色、边框、选区与链接强调色', () => {
+    const r = compileTyporaTheme(`
+      :root {
+        --bg-color: #f8f5ef;
+        --side-bar-bg-color: #efe9de;
+        --item-hover-bg-color: #e6dfd1;
+        --active-file-bg-color: #dfd6c5;
+        --window-border: 1px solid #d5cab6;
+        --select-text-bg-color: rgba(180, 120, 60, 0.25);
+      }
+      a { color: #b45309; }
+    `)
+    expect(r.dark).toBe(false)
+    expect(r.bg).toBe('#f8f5ef')
+    expect(r.css).toContain('--surface-hover: #e6dfd1')
+    expect(r.css).toContain('--surface-active: #dfd6c5')
+    expect(r.css).toContain('--border: #d5cab6')
+    expect(r.css).toContain('--primary: #b45309')
+    expect(r.css).toContain(':root[data-typora] ::selection { background: rgba(180, 120, 60, 0.25); }')
   })
 })
 

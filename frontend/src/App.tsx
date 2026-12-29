@@ -14,7 +14,7 @@ import { AgentPanel } from './components/AgentPanel'
 import { LayoutControls, PublishActions } from './components/LayoutControls'
 import { EditorWidthSwitch, ImageModeSwitch } from './components/EditorWidthSwitch'
 import { DocumentTabs, documentKey, documentLabel, type DocumentTab } from './components/DocumentTabs'
-import { buildEditorThemeCss, resolveEditorTheme } from './lib/editor-theme'
+import { compileEditorTheme, resolveEditorTheme } from './lib/editor-theme'
 import { DiffReview } from './components/DiffReview'
 import { activateChatDocument, chatBusy, clearChat, deactivateChatDocument, getAgentState, handleAgentEvent, lastDraftText, resolveProposal, useAgentState } from './lib/agent-store'
 import { extractDraft } from './lib/writing'
@@ -111,13 +111,36 @@ export function App() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
   const baseDark = settings?.appearance === 'dark' || (settings?.appearance !== 'light' && systemDark)
-  // 浅色 / 深色外观各自可选用一个 Typora 主题；深浅以主题自身的背景色为准
-  const typora = useTyporaTheme(settings ? (baseDark ? settings.darkTheme : settings.lightTheme) : undefined)
-  const dark = typora ? typora.dark : baseDark
+  // 内置主题（排版主题）默认针对整个软件生效；选中内置主题时暂停 Typora 主题，避免两套 :root 变量冲突
+  const editorThemeKey = settings ? resolveEditorTheme(settings.editorTheme, settings.themeKey) : null
+  const editorTheme = useMemo(
+    () => (editorThemeKey ? compileEditorTheme(editorThemeKey, settings!.fontSizeOffset, settings!.paraSpacingOffset) : null),
+    [editorThemeKey, settings?.fontSizeOffset, settings?.paraSpacingOffset]
+  )
+  // 原生样式下，浅色 / 深色外观各自可选用一个 Typora 主题；深浅以主题自身的背景色为准
+  const typora = useTyporaTheme(!editorThemeKey && settings ? (baseDark ? settings.darkTheme : settings.lightTheme) : undefined)
+  const dark = editorTheme ? editorTheme.dark : typora ? typora.dark : baseDark
+  const windowBg = editorTheme ? editorTheme.bg : typora ? typora.bg : ''
+  useEffect(() => {
+    const root = document.documentElement
+    let el = document.getElementById('mk-editor-theme') as HTMLStyleElement | null
+    if (!editorTheme || !editorThemeKey) {
+      el?.remove()
+      delete root.dataset.editorTheme
+      return
+    }
+    if (!el) {
+      el = document.createElement('style')
+      el.id = 'mk-editor-theme'
+      document.head.appendChild(el)
+    }
+    el.textContent = editorTheme.css
+    root.dataset.editorTheme = editorThemeKey
+  }, [editorTheme, editorThemeKey])
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    api.window.setDark(dark)
-  }, [dark])
+    api.window.setDark(dark, windowBg)
+  }, [dark, windowBg])
 
   // ---------- 文件 ----------
   const flushSave = useCallback(async () => {
@@ -745,27 +768,10 @@ export function App() {
     setActiveHeadingIndex(-1)
   }, [doc?.version])
 
-  // 编辑器主题：把排版主题转换为作用于所见即所得的样式表
-  const editorThemeKey = settings ? resolveEditorTheme(settings.editorTheme, settings.themeKey) : null
-  const editorThemeCss = useMemo(
-    () => (editorThemeKey ? buildEditorThemeCss(editorThemeKey, settings!.fontSizeOffset, settings!.paraSpacingOffset) : ''),
-    [editorThemeKey, settings?.fontSizeOffset, settings?.paraSpacingOffset]
-  )
-  useEffect(() => {
-    let el = document.getElementById('mk-editor-theme') as HTMLStyleElement | null
-    if (!el) {
-      el = document.createElement('style')
-      el.id = 'mk-editor-theme'
-      document.head.appendChild(el)
-    }
-    el.textContent = editorThemeCss
-  }, [editorThemeCss])
-
   useEffect(() => {
     if ((api.capabilities ?? DESKTOP_CAPABILITIES).runtime !== 'web' || !doc) return
     document.title = `${documentLabel(doc)} · MarkGo`
   }, [doc])
-
   if (!settings || !doc) return <div className="app-loading" />
 
   const caps = api.capabilities ?? DESKTOP_CAPABILITIES
