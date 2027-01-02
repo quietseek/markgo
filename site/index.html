@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MarkGo · 小而美的 Markdown 写作台</title>
-<meta name="description" content="MarkGo 是一款小而美的桌面 Markdown 写作与笔记应用：十几 MB 的安装包，15 套所见即所得排版主题，接入本机 AI Agent，一键发布到公众号。支持 macOS、Windows 与 Linux。">
+<meta name="description" content="MarkGo 是一款小而美的桌面 / 自托管 Markdown 写作台：十几 MB 安装包或 Docker 一键部署，支持个人多知识库、PWA、15 套所见即所得排版主题、本机 ACP Agent 及 OpenAI 兼容模型，一键发布到公众号。">
 <meta property="og:title" content="MarkGo · 小而美的 Markdown 写作台">
-<meta property="og:description" content="写作、排版、AI 辅助与发布，装进一个十几 MB 的安装包。">
+<meta property="og:description" content="写作、排版、AI 辅助、多知识库、一键发布，桌面客户端和 Docker / PWA 均可用。">
 <meta property="og:image" content="https://quietseek.github.io/markgo/assets/hero.webp">
 <meta name="theme-color" content="#faf7f2">
 <link rel="icon" type="image/png" href="assets/favicon.png">
@@ -297,6 +297,7 @@ footer a { color: var(--ink-2); }
       <a href="#why">小而美</a>
       <a href="#themes">排版主题</a>
       <a href="#ai">AI 写作</a>
+      <a href="#selfhost">Web 自部署</a>
       <a href="#publish">发布导出</a>
       <a href="#download">下载</a>
     </div>
@@ -311,15 +312,16 @@ footer a { color: var(--ink-2); }
   <div class="wrap">
     <a class="eyebrow" id="release-tag" href="https://github.com/quietseek/markgo/releases/latest" target="_blank" rel="noopener"><b>新版本</b><span>PDF 按编辑区样式直接生成</span> →</a>
     <h1>小而美的<br><span class="mark">Markdown</span> 写作台</h1>
-    <p class="lede">写作、排版、AI 辅助与发布，装进一个十几 MB 的安装包。笔记是本地文件夹里的 <code>.md</code>，写完即可复制带排版的内容，或一键发到公众号。</p>
+    <p class="lede">写作、排版、AI 辅助、多知识库、一键发布，既可安装为十几 MB 的桌面应用，也支持 Docker 一键自部署和 PWA。笔记始终是本地目录里的纯 <code>.md</code>，写完即可复制排版内容或一键发到公众号。</p>
     <div class="cta">
       <a class="btn primary" id="cta-main" href="#download">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         <span id="cta-label">免费下载</span>
       </a>
-      <a class="btn ghost" href="https://github.com/quietseek/markgo" target="_blank" rel="noopener">在 GitHub 查看源码</a>
+      <a class="btn ghost" href="#selfhost">Docker 自部署</a>
+      <a class="btn ghost" href="https://github.com/quietseek/markgo" target="_blank" rel="noopener">GitHub 源码</a>
     </div>
-    <p class="meta-line" id="cta-meta">macOS · Windows · Linux &nbsp;·&nbsp; MIT 开源 &nbsp;·&nbsp; 无需注册账号</p>
+    <p class="meta-line" id="cta-meta">macOS · Windows · Linux · Docker / PWA &nbsp;·&nbsp; MIT 开源</p>
 
     <div class="stats">
       <div class="stat"><b>~12<small style="font-size:18px"> MB</small></b><span>Windows / Linux 安装包</span></div>
@@ -388,15 +390,15 @@ footer a { color: var(--ink-2); }
     <div class="reveal">
       <div class="kicker">AI WRITING</div>
       <h2>AI 是你的编辑，<br>不是你的作者</h2>
-      <p class="sub">MarkGo 通过 Agent Client Protocol 连接你电脑上已经登录好的 AI Agent，不调用模型 API，也不需要 API Key。</p>
+      <p class="sub">桌面端通过 Agent Client Protocol 复用本机已登录的 AI Agent，桌面和 Web 端都支持接入 OpenAI 兼容模型（DeepSeek、OpenAI、OpenRouter、Ollama 等）。</p>
       <ul class="points">
         <li><b>写文章</b>：输入话题，先出大纲，讨论满意后再流式写成新文档</li>
         <li><b>内联 AI</b>：选中一段，润色、改写、扩写、精简、中英互译</li>
-        <li><b>AI 公式</b>：用一句话描述，生成 LaTeX 公式</li>
+        <li><b>公式 / 图表</b>：用一句话描述，直接生成 LaTeX 公式或 Mermaid 图表</li>
         <li><b>AI 生图</b>：接入 OpenAI、豆包、通义万相、智谱、硅基流动等</li>
       </ul>
-      <ul class="chips" aria-label="支持的 Agent">
-        <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>OpenCode</li><li>Qwen Code</li><li>GitHub Copilot</li><li>Goose</li><li>任意 ACP Agent</li>
+      <ul class="chips" aria-label="支持的 Agent 和模型">
+        <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>OpenCode</li><li>Qwen Code</li><li>GitHub Copilot</li><li>OpenAI 兼容 API</li><li>DeepSeek / Ollama</li>
       </ul>
     </div>
     <div class="ai-stack reveal">
@@ -426,6 +428,38 @@ footer a { color: var(--ink-2); }
       <input type="range" min="0" max="100" value="50" aria-label="浅色与深色对比">
     </div>
     <div class="compare-labels"><span>☀︎ 浅色</span><span>深色 ☾</span></div>
+  </div>
+</section>
+
+<section class="themes" id="selfhost">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">SELF-HOSTED WEB &amp; PWA</div>
+      <h2>放进 Docker，打开浏览器就能写</h2>
+      <p class="sub">同一套写作排版体验，现已支持独立 Web 服务端和可安装 PWA。数据依然是宿主机目录里的纯 Markdown，随时可配合桌面端或 Git 使用。</p>
+    </div>
+    <div class="flow">
+      <div class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg></div>
+        <h3>个人多知识库</h3>
+        <p>平级目录管理多个知识库，支持跨知识库移动文章及随行本地图片、附件，自动重写相对路径。</p>
+      </div>
+      <div class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+        <h3>全局快速搜索</h3>
+        <p><kbd>⌘K</kbd> 跨全部或当前知识库实时检索标题、正文，内置回收站还原及 S3 / WebDAV / GitHub 增量备份。</p>
+      </div>
+      <div class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></div>
+        <h3>邮箱登录</h3>
+        <p>基于 SQLite 持久化账号和会话，支持环境变量一键初始化管理员，也可免登直接用于内网个人写作。</p>
+      </div>
+      <div class="card reveal">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div>
+        <h3>原生级 PWA</h3>
+        <p>支持浏览器一键安装为独立窗口应用或添加到手机主屏幕，窄屏下侧边栏、AI 面板自动切换为抽屉布局。</p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -521,8 +555,8 @@ footer a { color: var(--ink-2); }
       </a>
     </div>
     <div class="notes reveal">
-      <div><b>macOS 首次打开</b>提示「已损坏」或「无法验证开发者」时，在终端执行 <code>xattr -cr /Applications/MarkGo.app</code> 后重新打开。</div>
-      <div><b>Windows 首次打开</b>若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。安装包目前尚未代码签名。</div>
+      <div><b>Docker 一键自部署</b>：复制 <code>.env.example</code> 为 <code>.env</code>，运行 <code>docker compose up -d --build</code> 即可在 8080 端口启动 Web / PWA 服务；也可直接拉取多架构镜像 <code>ghcr.io/quietseek/markgo:latest</code>。</div>
+      <div><b>桌面端首次打开提示</b>：macOS 若提示「已损坏」，执行 <code>xattr -cr /Applications/MarkGo.app</code>；Windows 若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。</div>
     </div>
   </div>
 </section>
