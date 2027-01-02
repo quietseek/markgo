@@ -297,7 +297,7 @@ footer a { color: var(--ink-2); }
       <a href="#why">小而美</a>
       <a href="#themes">排版主题</a>
       <a href="#ai">AI 写作</a>
-      <a href="#selfhost">Web 自部署</a>
+      <a href="#selfhost">Docker 部署</a>
       <a href="#publish">发布导出</a>
       <a href="#download">下载</a>
     </div>
@@ -312,13 +312,13 @@ footer a { color: var(--ink-2); }
   <div class="wrap">
     <a class="eyebrow" id="release-tag" href="https://github.com/quietseek/markgo/releases/latest" target="_blank" rel="noopener"><b>新版本</b><span>PDF 按编辑区样式直接生成</span> →</a>
     <h1>小而美的<br><span class="mark">Markdown</span> 写作台</h1>
-    <p class="lede">写作、排版、AI 辅助、多知识库、一键发布，既可安装为十几 MB 的桌面应用，也支持 Docker 一键自部署和 PWA。笔记始终是本地目录里的纯 <code>.md</code>，写完即可复制排版内容或一键发到公众号。</p>
+    <p class="lede">写作、排版、AI 辅助、多知识库、一键发布，既可安装为十几 MB 的桌面应用，也支持 Docker 一键部署和 PWA。笔记始终是本地目录里的纯 <code>.md</code>，写完即可复制排版内容或一键发到公众号。</p>
     <div class="cta">
       <a class="btn primary" id="cta-main" href="#download">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
         <span id="cta-label">免费下载</span>
       </a>
-      <a class="btn ghost" href="#selfhost">Docker 自部署</a>
+      <a class="btn ghost" href="#selfhost">Docker 部署</a>
       <a class="btn ghost" href="https://github.com/quietseek/markgo" target="_blank" rel="noopener">GitHub 源码</a>
     </div>
     <p class="meta-line" id="cta-meta">macOS · Windows · Linux · Docker / PWA &nbsp;·&nbsp; MIT 开源</p>
@@ -555,7 +555,7 @@ footer a { color: var(--ink-2); }
       </a>
     </div>
     <div class="notes reveal">
-      <div><b>Docker 一键自部署</b>：复制 <code>.env.example</code> 为 <code>.env</code>，运行 <code>docker compose up -d --build</code> 即可在 8080 端口启动 Web / PWA 服务；也可直接拉取多架构镜像 <code>ghcr.io/quietseek/markgo:latest</code>。</div>
+      <div><b>Docker 部署</b>：复制 <code>.env.example</code> 为 <code>.env</code>，运行 <code>docker compose up -d --build</code> 即可在 8080 端口启动 Web / PWA 服务；也可直接拉取多架构镜像 <code>ghcr.io/quietseek/markgo:latest</code>。</div>
       <div><b>桌面端首次打开提示</b>：macOS 若提示「已损坏」，执行 <code>xattr -cr /Applications/MarkGo.app</code>；Windows 若出现 SmartScreen 提示，点击「更多信息 → 仍要运行」。</div>
     </div>
   </div>

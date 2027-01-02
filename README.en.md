@@ -14,7 +14,7 @@
 <p align="center">
   🌐 <a href="https://quietseek.github.io/markgo/">Website</a> ·
   ⬇️ <a href="#desktop-app">Download Desktop</a> ·
-  🐳 <a href="#docker--web-self-hosting">Docker Self-Hosting</a> ·
+  🐳 <a href="#docker-deployment">Docker Deployment</a> ·
   ✨ <a href="#features">Features</a> ·
   🇨🇳 <a href="./README.md">简体中文</a> | 🇺🇸 <a href="./README.en.md">English</a>
 </p>
@@ -51,7 +51,7 @@ Download the installer from [Releases](https://github.com/quietseek/markgo/relea
 > [!NOTE]
 > Installers are not yet code-signed: on **macOS**, run `xattr -cr /Applications/MarkGo.app` if Gatekeeper reports the app as damaged; on **Windows**, choose "More info → Run anyway" if SmartScreen appears.
 
-### Docker / Web Self-Hosting
+### Docker Deployment
 
 Copy the environment template and start (or pull the multi-arch image `ghcr.io/quietseek/markgo:latest`):
 

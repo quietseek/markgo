@@ -14,7 +14,7 @@
 <p align="center">
   🌐 <a href="https://quietseek.github.io/markgo/">官网</a> ·
   ⬇️ <a href="#桌面客户端">下载桌面版</a> ·
-  🐳 <a href="#docker--web-自部署">Docker 自部署</a> ·
+  🐳 <a href="#docker-部署">Docker 部署</a> ·
   ✨ <a href="#核心功能">核心功能</a> ·
   🇨🇳 <a href="./README.md">简体中文</a> | 🇺🇸 <a href="./README.en.md">English</a>
 </p>
@@ -48,7 +48,7 @@
 > [!NOTE]
 > 当前安装包尚未代码签名：**macOS** 首次打开若提示「已损坏」，在终端执行 `xattr -cr /Applications/MarkGo.app`；**Windows** 出现 SmartScreen 时点击「更多信息 → 仍要运行」。
 
-### Docker / Web 自部署
+### Docker 部署
 
 复制环境变量模板并启动（也支持直接拉取多架构镜像 `ghcr.io/quietseek/markgo:latest`）：
 
