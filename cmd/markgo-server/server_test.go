@@ -48,19 +48,22 @@ func TestAuthAndRPCRoundtrip(t *testing.T) {
 		t.Fatalf("newPathJail: %v", err)
 	}
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("test-secret", ""))
-	users, err := newUserStore(jail.dataDir)
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		t.Fatalf("openAppDB: %v", err)
+	}
+	defer appDB.Close()
+	users, err := newUserStore(appDB, jail.dataDir)
 	if err != nil {
 		t.Fatalf("newUserStore: %v", err)
 	}
-	defer users.Close()
 	if err := users.bootstrapFromEnv("", "", "", "alice@example.com:pass123"); err != nil {
 		t.Fatalf("bootstrapFromEnv: %v", err)
 	}
-	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	workspaces, err := newWorkspaceStore(appDB, jail.workspace)
 	if err != nil {
 		t.Fatalf("newWorkspaceStore: %v", err)
 	}
-	defer workspaces.Close()
 	auth := newAuthManager(users, "test-secret")
 	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
@@ -137,10 +140,10 @@ func TestOptimisticLockDetectsConflict(t *testing.T) {
 		t.Fatalf("newPathJail: %v", err)
 	}
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("k", ""))
-	users, _ := newUserStore(jail.dataDir)
-	defer users.Close()
-	workspaces, _ := newWorkspaceStore(jail.dataDir, jail.workspace)
-	defer workspaces.Close()
+	appDB, _ := openAppDB(jail.dataDir)
+	defer appDB.Close()
+	users, _ := newUserStore(appDB, jail.dataDir)
+	workspaces, _ := newWorkspaceStore(appDB, jail.workspace)
 	auth := newAuthManager(users, "k")
 	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
@@ -154,7 +157,7 @@ func TestOptimisticLockDetectsConflict(t *testing.T) {
 			b, _ := json.Marshal(a)
 			rawArgs[i] = b
 		}
-		return srv.dispatchRPC(clientID, method, rawArgs)
+		return srv.dispatchRPC(PublicUser{Email: "anonymous", Role: roleAdmin}, clientID, method, rawArgs)
 	}
 
 	// Alice 和 Bob 同时打开 v1
@@ -192,14 +195,17 @@ func TestUserManagementRBAC(t *testing.T) {
 	_ = os.MkdirAll(static, 0o755)
 
 	jail, _ := newPathJail(ws, data)
-	users, err := newUserStore(jail.dataDir)
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		t.Fatalf("openAppDB: %v", err)
+	}
+	defer appDB.Close()
+	users, err := newUserStore(appDB, jail.dataDir)
 	if err != nil {
 		t.Fatalf("newUserStore: %v", err)
 	}
-	defer users.Close()
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("s", ""))
-	workspaces, _ := newWorkspaceStore(jail.dataDir, jail.workspace)
-	defer workspaces.Close()
+	workspaces, _ := newWorkspaceStore(appDB, jail.workspace)
 	auth := newAuthManager(users, "s")
 	srv := newWebServer(jail, store, auth, workspaces, static)
 	defer srv.shutdown()
@@ -311,16 +317,19 @@ func TestWorkspaceManagementAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newPathJail: %v", err)
 	}
-	users, _ := newUserStore(jail.dataDir)
-	defer users.Close()
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		t.Fatalf("openAppDB: %v", err)
+	}
+	defer appDB.Close()
+	users, _ := newUserStore(appDB, jail.dataDir)
 	// 先在根目录放一篇旧文章，验证首次初始化会自动迁入 /workspace/default
 	_ = os.WriteFile(filepath.Join(jail.workspace, "legacy.md"), []byte("# Legacy"), 0o644)
 
-	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	workspaces, err := newWorkspaceStore(appDB, jail.workspace)
 	if err != nil {
 		t.Fatalf("newWorkspaceStore: %v", err)
 	}
-	defer workspaces.Close()
 	if _, err := os.Stat(filepath.Join(workspaces.defaultPath(), "legacy.md")); err != nil {
 		t.Fatalf("expected legacy.md migrated into default workspace: %v", err)
 	}
@@ -435,13 +444,16 @@ func TestSearchAndTrash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newPathJail: %v", err)
 	}
-	users, _ := newUserStore(jail.dataDir)
-	defer users.Close()
-	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		t.Fatalf("openAppDB: %v", err)
+	}
+	defer appDB.Close()
+	users, _ := newUserStore(appDB, jail.dataDir)
+	workspaces, err := newWorkspaceStore(appDB, jail.workspace)
 	if err != nil {
 		t.Fatalf("newWorkspaceStore: %v", err)
 	}
-	defer workspaces.Close()
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("st-secret", ""))
 	auth := newAuthManager(users, "st-secret")
 	srv := newWebServer(jail, store, auth, workspaces, static)

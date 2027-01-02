@@ -54,6 +54,7 @@ interface Props {
   onCreateWorkspace?(): void
   onRenameWorkspace?(ws: Workspace): void
   onDeleteWorkspace?(ws: Workspace): void
+  onManageWorkspacePermissions?(ws: Workspace): void
   onMoveToWorkspace?(node: FileNode): void
   onQuickSearch?(): void
   onOpenTrash?(): void
@@ -188,8 +189,12 @@ export function Sidebar(props: Props) {
     props.onUpload(dir, entries)
   }
 
+  const activeWebWorkspace = isWeb && props.workspaces ? props.workspaces.find((w) => w.path === props.workspace) : undefined
+  const activeCanWrite = !isWeb || !activeWebWorkspace || activeWebWorkspace.canWrite !== false
+  const activeCanManage = !isWeb || !activeWebWorkspace || activeWebWorkspace.canManage !== false
+
   const isExternalFileDrag = (e: DragEvent) =>
-    !dragging.current && !!props.onUpload && Array.from(e.dataTransfer.types ?? []).includes('Files')
+    !dragging.current && activeCanWrite && !!props.onUpload && Array.from(e.dataTransfer.types ?? []).includes('Files')
 
   const canDropFrom = (src: string, dir: string) => dir !== dirname(src) && dir !== src && !isInside(dir, src)
   const canDrop = (dir: string) => !!dragging.current && canDropFrom(dragging.current, dir)
@@ -377,7 +382,6 @@ export function Sidebar(props: Props) {
       )
     })
 
-  const activeWebWorkspace = isWeb ? props.workspaces?.find((w) => w.path === props.workspace) : undefined
   const otherRecent = props.recentWorkspaces.filter((d) => d !== props.workspace)
   // 从桌面 / 访达等外部打开、不在当前笔记库里的文件
   const outside = !props.isScratch && props.activePath && (!props.workspace || !isInside(props.activePath, props.workspace)) ? props.activePath : null
@@ -460,26 +464,30 @@ export function Sidebar(props: Props) {
                   <Search size={14} />
                 </button>
               )}
-              <button className="icon-btn sm" title="新建笔记" onClick={() => props.onCreate(props.workspace!, 'file')}>
-                <FilePlus2 size={15} />
-              </button>
-              <button className="icon-btn sm" title="新建文件夹" onClick={() => props.onCreate(props.workspace!, 'dir')}>
-                <FolderPlus size={15} />
-              </button>
-              {props.onUpload && (
-                <button
-                  className="icon-btn sm"
-                  title="上传文档或文件夹（也可直接拖入侧边栏）"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    const r = e.currentTarget.getBoundingClientRect()
-                    setMenu(null)
-                    setWsMenu(null)
-                    setUploadMenu(uploadMenu ? null : { x: r.left, y: r.bottom + 4, dir: props.workspace! })
-                  }}
-                >
-                  <Upload size={14} />
-                </button>
+              {activeCanWrite && (
+                <>
+                  <button className="icon-btn sm" title="新建笔记" onClick={() => props.onCreate(props.workspace!, 'file')}>
+                    <FilePlus2 size={15} />
+                  </button>
+                  <button className="icon-btn sm" title="新建文件夹" onClick={() => props.onCreate(props.workspace!, 'dir')}>
+                    <FolderPlus size={15} />
+                  </button>
+                  {props.onUpload && (
+                    <button
+                      className="icon-btn sm"
+                      title="上传文档或文件夹（也可直接拖入侧边栏）"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        const r = e.currentTarget.getBoundingClientRect()
+                        setMenu(null)
+                        setWsMenu(null)
+                        setUploadMenu(uploadMenu ? null : { x: r.left, y: r.bottom + 4, dir: props.workspace! })
+                      }}
+                    >
+                      <Upload size={14} />
+                    </button>
+                  )}
+                </>
               )}
               <button
                 className="icon-btn sm"
@@ -627,6 +635,11 @@ export function Sidebar(props: Props) {
                   >
                     <Folder size={14} style={{ flexShrink: 0 }} />
                     <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.name}</span>
+                    {w.canWrite === false && (
+                      <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'var(--bg-hover)', color: 'var(--text-muted)', flexShrink: 0 }}>
+                        只读
+                      </span>
+                    )}
                     {active && <Check size={13} style={{ flexShrink: 0 }} />}
                   </button>
                 )
@@ -642,7 +655,17 @@ export function Sidebar(props: Props) {
                   新建知识库…
                 </button>
               )}
-              {activeWebWorkspace && props.onRenameWorkspace && (
+              {activeWebWorkspace && activeCanManage && props.onManageWorkspacePermissions && (
+                <button
+                  onClick={() => {
+                    setWsMenu(null)
+                    props.onManageWorkspacePermissions?.(activeWebWorkspace)
+                  }}
+                >
+                  权限设置…
+                </button>
+              )}
+              {activeWebWorkspace && activeCanManage && props.onRenameWorkspace && (
                 <button
                   onClick={() => {
                     setWsMenu(null)
@@ -652,7 +675,7 @@ export function Sidebar(props: Props) {
                   重命名当前知识库…
                 </button>
               )}
-              {activeWebWorkspace && !activeWebWorkspace.isDefault && props.onDeleteWorkspace && (
+              {activeWebWorkspace && activeCanManage && !activeWebWorkspace.isDefault && props.onDeleteWorkspace && (
                 <>
                   <div className="menu-sep" />
                   <button
@@ -734,7 +757,7 @@ export function Sidebar(props: Props) {
 
       {menu && (
         <div className="context-menu" style={{ top: menu.y, left: menu.x }}>
-          {(!menu.node || menu.node.type === 'dir') && (
+          {activeCanWrite && (!menu.node || menu.node.type === 'dir') && (
             <>
               <button onClick={() => props.onCreate(menu.node?.path || props.workspace!, 'file')}>新建笔记</button>
               <button onClick={() => props.onCreate(menu.node?.path || props.workspace!, 'dir')}>新建文件夹</button>
@@ -751,13 +774,13 @@ export function Sidebar(props: Props) {
             <>
               {caps.multiWindow && <button onClick={() => props.onOpenInNewWindow(menu.node!.path)}>在新窗口打开</button>}
               <button onClick={() => props.onExport(menu.node!.path)}>导出…</button>
-              <div className="menu-sep" />
+              {activeCanWrite && <div className="menu-sep" />}
             </>
           )}
-          {menu.node && (
+          {menu.node && activeCanWrite && (
             <>
               <button onClick={() => setRenaming(menu.node!.path)}>重命名</button>
-              {isWeb && props.workspaces && props.workspaces.length > 1 && props.onMoveToWorkspace && (
+              {isWeb && props.workspaces && props.workspaces.filter((w) => w.canWrite !== false).length > 1 && props.onMoveToWorkspace && (
                 <button onClick={() => props.onMoveToWorkspace?.(menu.node!)}>移动到其他知识库…</button>
               )}
               {caps.revealInFileManager && <button onClick={() => props.onReveal(menu.node!.path)}>在文件管理器中显示</button>}

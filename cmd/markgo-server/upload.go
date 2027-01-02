@@ -66,6 +66,11 @@ func (s *webServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "不能上传到回收站目录"})
 		return
 	}
+	user, _ := s.auth.currentUser(r)
+	if err := s.checkPathAccess(user, safeTarget, true); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+		return
+	}
 
 	fileHeaders := r.MultipartForm.File["files"]
 	if len(fileHeaders) == 0 {
@@ -118,7 +123,7 @@ func (s *webServer) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if res.Uploaded > 0 {
-		s.sse.broadcast("workspace:changed", nil)
+		s.sse.broadcast("fs:changed", nil)
 	}
 	log.Printf("[UPLOAD] target=%s uploaded=%d skipped=%d", safeTarget, res.Uploaded, res.Skipped)
 	writeJSON(w, http.StatusOK, res)

@@ -36,20 +36,24 @@ func main() {
 		log.Fatalf("初始化目录失败: %v", err)
 	}
 
-	users, err := newUserStore(jail.dataDir)
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		log.Fatalf("初始化数据库 data.db 失败: %v", err)
+	}
+	defer appDB.Close()
+
+	users, err := newUserStore(appDB, jail.dataDir)
 	if err != nil {
 		log.Fatalf("加载用户库失败: %v", err)
 	}
-	defer users.Close()
 	if err := users.bootstrapFromEnv(adminEmail, adminPassword, password, legacyUsers); err != nil {
 		log.Fatalf("初始化默认用户失败: %v", err)
 	}
 
-	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	workspaces, err := newWorkspaceStore(appDB, jail.workspace)
 	if err != nil {
 		log.Fatalf("加载知识库列表失败: %v", err)
 	}
-	defer workspaces.Close()
 
 	keyFile := filepath.Join(jail.dataDir, ".master.key")
 	secretBox := settings.NewFileOrEnvKeyBox(secretKey, keyFile)

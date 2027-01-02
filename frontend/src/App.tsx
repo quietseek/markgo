@@ -9,6 +9,7 @@ import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { Modal } from './components/Modal'
 import { QuickSearchDialog } from './components/QuickSearchDialog'
 import { TrashDialog } from './components/TrashDialog'
+import { WorkspacePermissionsDialog } from './components/WorkspacePermissionsDialog'
 import { AboutDialog, type UpdateState } from './components/AboutDialog'
 import { PublishDialog } from './components/PublishDialog'
 import { ExportDialog } from './components/ExportDialog'
@@ -49,6 +50,7 @@ export function App() {
   const [tree, setTree] = useState<FileNode[]>([])
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [moveNode, setMoveNode] = useState<FileNode | null>(null)
+  const [permWorkspace, setPermWorkspace] = useState<Workspace | null>(null)
   const [doc, setDoc] = useState<Doc | null>(null)
   const [tabs, setTabs] = useState<DocumentTab[]>([])
   const tabsRef = useRef<DocumentTab[]>([])
@@ -1013,6 +1015,7 @@ export function App() {
             onCreateWorkspace={isWeb ? () => void createWorkspace() : undefined}
             onRenameWorkspace={isWeb ? (ws) => void renameWorkspace(ws) : undefined}
             onDeleteWorkspace={isWeb ? (ws) => void deleteWorkspace(ws) : undefined}
+            onManageWorkspacePermissions={isWeb && api.auth?.authEnabled ? (ws) => setPermWorkspace(ws) : undefined}
             onMoveToWorkspace={isWeb ? (node) => setMoveNode(node) : undefined}
             onQuickSearch={api.search ? () => setDialog('search') : undefined}
             onOpenTrash={api.trash ? () => setDialog('trash') : undefined}
@@ -1108,7 +1111,7 @@ export function App() {
             onHeadings={setHeadings}
             onActiveHeading={setActiveHeadingIndex}
             hideFrontMatter={!!editorThemeKey}
-            readOnly={draftActive || doc.isExample}
+            readOnly={draftActive || doc.isExample || (isWeb && workspaces.find((w) => w.path === settings.lastWorkspace)?.canWrite === false)}
           />
           <footer className="statusbar">
             <button
@@ -1230,7 +1233,7 @@ export function App() {
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {workspaces
-                .filter((w) => w.path !== settings.lastWorkspace)
+                .filter((w) => w.path !== settings.lastWorkspace && w.canWrite !== false)
                 .map((w) => (
                   <button
                     key={w.id}
@@ -1250,6 +1253,13 @@ export function App() {
             </button>
           </div>
         </Modal>
+      )}
+      {permWorkspace && (
+        <WorkspacePermissionsDialog
+          workspace={permWorkspace}
+          onSaved={() => void refreshWorkspaces()}
+          onClose={() => setPermWorkspace(null)}
+        />
       )}
       {dialog === 'about' && <AboutDialog update={update} onCheck={() => void checkUpdate(true)} onClose={() => setDialog(null)} />}
       <ConfirmHost />

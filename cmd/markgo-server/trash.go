@@ -45,6 +45,7 @@ func (s *webServer) trashDir() string {
 // DELETE /api/trash          清空回收站
 // DELETE /api/trash/{name}   永久删除单个条目
 func (s *webServer) handleTrash(w http.ResponseWriter, r *http.Request) {
+	user, _ := s.auth.currentUser(r)
 	sub := strings.TrimPrefix(r.URL.Path, "/api/trash")
 	sub = strings.TrimPrefix(sub, "/")
 
@@ -79,6 +80,10 @@ func (s *webServer) handleTrash(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
 
 		case http.MethodDelete:
+			if s.auth.enabled() && user.Role != roleAdmin {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "仅管理员可清空回收站"})
+				return
+			}
 			entries, err := os.ReadDir(s.trashDir())
 			if err != nil && !os.IsNotExist(err) {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
@@ -124,11 +129,15 @@ func (s *webServer) handleTrash(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		destDir := s.activeWorkspaceDir()
+		destDir := s.defaultWorkspaceDir()
 		if req.TargetWorkspaceID != "" {
 			if ws, ok := s.workspaces.get(req.TargetWorkspaceID); ok {
 				destDir = ws.Path
 			}
+		}
+		if err := s.checkPathAccess(user, destDir, true); err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "目标知识库无写入权限，无法还原"})
+			return
 		}
 		display, _ := parseTrashName(safeName, st.ModTime())
 		target := files.UniquePath(destDir, display)
@@ -144,6 +153,10 @@ func (s *webServer) handleTrash(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodDelete {
+		if s.auth.enabled() && user.Role != roleAdmin {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "仅管理员可永久删除回收站条目"})
+			return
+		}
 		safeName := filepath.Base(sub)
 		if safeName == "" || safeName == "." || safeName == ".." || safeName != sub {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的回收站文件名"})

@@ -176,13 +176,35 @@ export interface TeamUserPatch {
   password?: string
 }
 
+export type WorkspaceVisibility = 'shared' | 'private'
+export type WorkspacePermission = 'read' | 'write'
+export type WorkspaceAccess = 'admin' | 'owner' | 'write' | 'read'
+
 export interface Workspace {
   id: string
   name: string
   path: string
   isDefault: boolean
+  ownerEmail?: string
+  visibility?: WorkspaceVisibility
+  access?: WorkspaceAccess
+  canWrite?: boolean
+  canManage?: boolean
   createdAt: string
   updatedAt: string
+}
+
+export interface WorkspaceMember {
+  email: string
+  displayName?: string
+  role?: string
+  permission: WorkspacePermission
+}
+
+export interface WorkspacePermissionsData {
+  workspace: Workspace
+  members: WorkspaceMember[]
+  users: TeamUser[]
 }
 
 export interface SearchHit {
@@ -957,6 +979,11 @@ export interface MarkGoApi {
     rename(id: string, name: string): Promise<Workspace>
     remove(id: string): Promise<void>
     moveEntry(path: string, targetWorkspaceId: string): Promise<{ path: string; movedAssets: number; copiedAssets: number }>
+    getPermissions?(id: string): Promise<WorkspacePermissionsData>
+    updatePermissions?(
+      id: string,
+      input: { visibility?: WorkspaceVisibility; ownerEmail?: string; members: { email: string; permission: WorkspacePermission }[] }
+    ): Promise<Workspace>
     onChange(cb: () => void): () => void
   }
   /** Web 服务端跨知识库快速搜索 */

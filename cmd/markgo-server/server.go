@@ -344,13 +344,14 @@ func (s *webServer) staticHandler() http.Handler {
 }
 
 func (s *webServer) handleAsset(w http.ResponseWriter, r *http.Request) {
+	user, _ := s.auth.currentUser(r)
 	file, ok := files.DecodeAssetURL(r.URL.EscapedPath())
 	if !ok {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	safe, err := s.jail.resolve(file, false)
-	if err != nil || !(files.IsImagePath(safe) || (filepath.Ext(safe) == "" && sniffsAsImage(safe))) {
+	if err != nil || s.checkPathAccess(user, safe, false) != nil || !(files.IsImagePath(safe) || (filepath.Ext(safe) == "" && sniffsAsImage(safe))) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -470,7 +471,8 @@ func (s *webServer) handleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := s.dispatchRPC(clientID, method, req.Args)
+	user, _ := s.auth.currentUser(r)
+	data, err := s.dispatchRPC(user, clientID, method, req.Args)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
 		log.Printf("[RPC] ERR method=%s client=%s duration=%dms err=%v", method, cid, elapsed, err)
@@ -498,7 +500,7 @@ func decodeArg[T any](args []json.RawMessage, idx int) (T, error) {
 	return v, err
 }
 
-func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage) (any, error) {
+func (s *webServer) dispatchRPC(user PublicUser, clientID, method string, args []json.RawMessage) (any, error) {
 	switch method {
 	// ---------- 设置 ----------
 	case "settings/get":
@@ -511,6 +513,13 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		patch, err := decodeArg[map[string]json.RawMessage](args, 0)
 		if err != nil {
 			return nil, err
+		}
+		// 多用户/多标签页模式下，工作区与当前打开文件由浏览器客户端各自维护，不写入全局 settings.json
+		delete(patch, "lastWorkspace")
+		delete(patch, "lastFile")
+		delete(patch, "recentWorkspaces")
+		if len(patch) == 0 {
+			return s.store.Get(), nil
 		}
 		next, err := s.store.Set(patch)
 		if err != nil {
@@ -543,11 +552,17 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
+		if err := s.checkPathAccess(user, safe, false); err != nil {
+			return nil, err
+		}
 		return files.ListTree(safe, s.store.Get().ShowHiddenFiles), nil
 	case "fs/read":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, true)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkPathAccess(user, safe, false); err != nil {
 			return nil, err
 		}
 		raw, err := os.ReadFile(safe)
@@ -564,6 +579,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		content, _ := decodeArg[string](args, 1)
 		safe, err := s.jail.resolve(p, true)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkPathAccess(user, safe, true); err != nil {
 			return nil, err
 		}
 		sess := s.session(clientID)
@@ -601,6 +619,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
+		if err := s.checkPathAccess(user, safeDir, true); err != nil {
+			return nil, err
+		}
 		created, err := files.CreateEntry(safeDir, name, kind)
 		if err != nil {
 			return nil, err
@@ -617,6 +638,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		name, _ := decodeArg[string](args, 1)
 		safe, err := s.jail.resolve(p, false)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkPathAccess(user, safe, true); err != nil {
 			return nil, err
 		}
 		renamed, err := files.RenameEntry(safe, name)
@@ -639,6 +663,12 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
+		if err := s.checkPathAccess(user, safeSrc, true); err != nil {
+			return nil, err
+		}
+		if err := s.checkPathAccess(user, safeDst, true); err != nil {
+			return nil, err
+		}
 		srcRoot := s.jail.workspace
 		if s.workspaces != nil {
 			srcRoot = s.workspaces.workspaceRootFor(safeSrc)
@@ -658,6 +688,9 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
+		if err := s.checkPathAccess(user, safe, true); err != nil {
+			return nil, err
+		}
 		if err := s.jail.trash(safe); err != nil {
 			return nil, err
 		}
@@ -669,6 +702,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 	case "fs/save-as":
 		content, _ := decodeArg[string](args, 0)
 		name, _ := decodeArg[string](args, 1)
+		wsDir, _ := decodeArg[string](args, 2)
 		name = files.SanitizeName(name)
 		if name == "" {
 			name = "未命名.md"
@@ -676,7 +710,18 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if !files.IsMarkdown(name) {
 			name += ".md"
 		}
-		target := files.UniquePath(s.activeWorkspaceDir(), name)
+		saveDir := s.activeWorkspaceDir()
+		if wsDir != "" {
+			if safeDir, err := s.jail.resolve(wsDir, false); err == nil {
+				if st, err := os.Stat(safeDir); err == nil && st.IsDir() {
+					saveDir = safeDir
+				}
+			}
+		}
+		if err := s.checkPathAccess(user, saveDir, true); err != nil {
+			return nil, err
+		}
+		target := files.UniquePath(saveDir, name)
 		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 			return nil, err
 		}
@@ -688,7 +733,7 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 	case "fs/exists":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, true)
-		if err != nil {
+		if err != nil || s.checkPathAccess(user, safe, false) != nil {
 			return false, nil
 		}
 		_, err = os.Stat(safe)
@@ -876,11 +921,14 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return images.UploadResult{URLs: []string{}, Error: "图片数据解码失败"}, nil
 		}
-		safeDoc := filepath.Join(s.jail.workspace, "placeholder.md")
+		safeDoc := filepath.Join(s.defaultWorkspaceDir(), "placeholder.md")
 		if docPath != "" {
 			if sp, err := s.jail.resolve(docPath, true); err == nil {
 				safeDoc = sp
 			}
+		}
+		if err := s.checkPathAccess(user, safeDoc, true); err != nil {
+			return images.UploadResult{URLs: []string{}, Error: err.Error()}, nil
 		}
 		return s.uploader.UploadBuffer(raw, ext, safeDoc), nil
 	case "image/test-picgo":

@@ -69,49 +69,19 @@ type userStore struct {
 	db *sql.DB
 }
 
-func newUserStore(dataDir string) (*userStore, error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, err
-	}
-	dbPath := filepath.Join(dataDir, "users.db")
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-
-	_, err = db.Exec(`
-PRAGMA busy_timeout=5000;
-PRAGMA foreign_keys=ON;
-PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS users (
-	email         TEXT PRIMARY KEY NOT NULL,
-	display_name  TEXT NOT NULL DEFAULT '',
-	role          TEXT NOT NULL DEFAULT 'member',
-	disabled      INTEGER NOT NULL DEFAULT 0,
-	password_hash TEXT NOT NULL,
-	created_at    TEXT NOT NULL,
-	updated_at    TEXT NOT NULL
-);
-`)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-
+func newUserStore(db *sql.DB, dataDir string) (*userStore, error) {
 	s := &userStore{db: db}
-	if err := s.migrateLegacyJSON(filepath.Join(dataDir, "users.json")); err != nil {
-		_ = db.Close()
-		return nil, err
+	if dataDir != "" {
+		if err := s.migrateLegacyJSON(filepath.Join(dataDir, "users.json")); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }
 
 func (s *userStore) Close() error {
-	if s == nil || s.db == nil {
-		return nil
-	}
-	return s.db.Close()
+	// 数据库连接由统一 appDB 生命周期管理
+	return nil
 }
 
 // migrateLegacyJSON 若存在旧版 users.json 且数据库尚无记录，则自动迁移入库并备份旧文件

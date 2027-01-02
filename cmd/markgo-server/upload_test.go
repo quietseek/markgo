@@ -24,16 +24,19 @@ func TestUploadFilesAndFolders(t *testing.T) {
 		t.Fatalf("newPathJail: %v", err)
 	}
 	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("test-secret", ""))
-	users, err := newUserStore(jail.dataDir)
+	appDB, err := openAppDB(jail.dataDir)
+	if err != nil {
+		t.Fatalf("openAppDB: %v", err)
+	}
+	defer appDB.Close()
+	users, err := newUserStore(appDB, jail.dataDir)
 	if err != nil {
 		t.Fatalf("newUserStore: %v", err)
 	}
-	defer users.Close()
-	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	workspaces, err := newWorkspaceStore(appDB, jail.workspace)
 	if err != nil {
 		t.Fatalf("newWorkspaceStore: %v", err)
 	}
-	defer workspaces.Close()
 	auth := newAuthManager(users, "test-secret")
 	srv := newWebServer(jail, store, auth, workspaces, static)
 	wsDir := workspaces.defaultPath()

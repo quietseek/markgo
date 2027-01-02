@@ -1,5 +1,5 @@
 // window.markgo 的 Web 服务端实现：通过 HTTP RPC + SSE 与 cmd/markgo-server 通信，不依赖 @wailsio/runtime。
-import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type FileUploadResult, type MarkGoApi, type SearchHit, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TrashItem, type TyporaThemeImport, type UpdateProgress, type UploadEntry, type Workspace } from '@shared/types'
+import { WEB_CAPABILITIES, type AgentEvent, type AppSettings, type BackupStatus, type FileUploadResult, type MarkGoApi, type SearchHit, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TrashItem, type TyporaThemeImport, type UpdateProgress, type UploadEntry, type Workspace, type WorkspacePermission, type WorkspacePermissionsData, type WorkspaceVisibility } from '@shared/types'
 import { toBase64, WEB_SHORTCUTS, writeHtml, writeImage } from './shared'
 import { promptDialog } from '../lib/confirm'
 
@@ -169,6 +169,75 @@ export async function installWebBridge(): Promise<void> {
   const noop = () => {}
   const noopUnsub = () => noop
 
+  // Web 模式下按浏览器/标签页隔离的个人视图与工作区状态，避免多用户或多标签页互相覆盖全局 settings.json
+  const TAB_SCOPED_KEYS = new Set(['lastWorkspace', 'lastFile'])
+  const CLIENT_LOCAL_KEYS = new Set([
+    'lastWorkspace',
+    'lastFile',
+    'recentWorkspaces',
+    'showSidebar',
+    'showAgent',
+    'sidebarView',
+    'outlinePosition',
+    'theme',
+    'editorTheme',
+    'editorWidth',
+    'showDocumentTabs',
+    'typewriterMode',
+    'focusMode',
+    'showHiddenFiles'
+  ])
+  const userScope = (authStatus.email || authStatus.user || 'anonymous').toLowerCase()
+  const localPrefsKey = `markgo:web-prefs:${userScope}`
+  const tabPrefsKey = `markgo:tab-prefs:${userScope}`
+
+  const readStore = (storage: Storage, key: string): Record<string, unknown> => {
+    try {
+      const raw = storage.getItem(key)
+      if (!raw) return {}
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+  const writeStore = (storage: Storage, key: string, patch: Record<string, unknown>) => {
+    try {
+      const cur = readStore(storage, key)
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === null) delete cur[k]
+        else cur[k] = v
+      }
+      storage.setItem(key, JSON.stringify(cur))
+    } catch {
+      // 忽略隐私模式或配额异常
+    }
+  }
+
+  let cachedServerSettings: AppSettings | null = null
+  const mergeClientSettings = (server: AppSettings): AppSettings => {
+    const localPrefs = readStore(window.localStorage, localPrefsKey)
+    const tabPrefs = readStore(window.sessionStorage, tabPrefsKey)
+    const merged: Record<string, unknown> = { ...server }
+    for (const key of CLIENT_LOCAL_KEYS) {
+      if (key in localPrefs) merged[key] = localPrefs[key]
+    }
+    for (const key of TAB_SCOPED_KEYS) {
+      if (key in tabPrefs) merged[key] = tabPrefs[key]
+    }
+    // 若本地尚未记录工作区，回退到服务端默认工作区
+    if (!merged.lastWorkspace) merged.lastWorkspace = server.lastWorkspace
+    return merged as unknown as AppSettings
+  }
+
+  const getActiveWorkspace = (): string => {
+    const tabPrefs = readStore(window.sessionStorage, tabPrefsKey)
+    if (typeof tabPrefs.lastWorkspace === 'string' && tabPrefs.lastWorkspace) return tabPrefs.lastWorkspace
+    const localPrefs = readStore(window.localStorage, localPrefsKey)
+    if (typeof localPrefs.lastWorkspace === 'string' && localPrefs.lastWorkspace) return localPrefs.lastWorkspace
+    return cachedServerSettings?.lastWorkspace || ''
+  }
+
   const api: MarkGoApi = {
     capabilities: WEB_CAPABILITIES,
     platform,
@@ -181,8 +250,33 @@ export async function installWebBridge(): Promise<void> {
     },
     fonts: { list: async () => [] },
     settings: {
-      get: () => rpc('settings/get'),
-      set: (patch) => rpc('settings/set', Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v]))),
+      get: async () => {
+        const server = await rpc<AppSettings>('settings/get')
+        cachedServerSettings = server
+        return mergeClientSettings(server)
+      },
+      set: async (patch) => {
+        const localPatch: Record<string, unknown> = {}
+        const tabPatch: Record<string, unknown> = {}
+        const serverPatch: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(patch)) {
+          if (CLIENT_LOCAL_KEYS.has(k)) {
+            localPatch[k] = v
+            if (TAB_SCOPED_KEYS.has(k)) tabPatch[k] = v
+          } else {
+            serverPatch[k] = v === undefined ? null : v
+          }
+        }
+        if (Object.keys(localPatch).length > 0) writeStore(window.localStorage, localPrefsKey, localPatch)
+        if (Object.keys(tabPatch).length > 0) writeStore(window.sessionStorage, tabPrefsKey, tabPatch)
+
+        if (Object.keys(serverPatch).length > 0) {
+          cachedServerSettings = await rpc<AppSettings>('settings/set', serverPatch)
+        } else if (!cachedServerSettings) {
+          cachedServerSettings = await rpc<AppSettings>('settings/get')
+        }
+        return mergeClientSettings(cachedServerSettings)
+      },
       onChange: (cb) => on<null>('settings:changed', cb)
     },
     themes: {
@@ -220,7 +314,7 @@ export async function installWebBridge(): Promise<void> {
           confirmText: '保存'
         })
         if (!name) return null
-        return orNull(rpc('fs/save-as', content, name))
+        return orNull(rpc('fs/save-as', content, name, getActiveWorkspace()))
       },
       reveal: async () => {},
       exportHtml: async (html, suggestedName) => {
@@ -376,6 +470,14 @@ export async function installWebBridge(): Promise<void> {
         const res = await userApi<{ path: string; movedAssets: number; copiedAssets: number }>('POST', '/api/workspaces/move', { path, targetWorkspaceId })
         return { path: res.path, movedAssets: res.movedAssets ?? 0, copiedAssets: res.copiedAssets ?? 0 }
       },
+      getPermissions: async (id: string) => {
+        const res = await userApi<WorkspacePermissionsData>('GET', `/api/workspaces/${encodeURIComponent(id)}/permissions`)
+        return { workspace: res.workspace, members: res.members ?? [], users: res.users ?? [] }
+      },
+      updatePermissions: async (
+        id: string,
+        input: { visibility?: WorkspaceVisibility; ownerEmail?: string; members: { email: string; permission: WorkspacePermission }[] }
+      ) => (await userApi<{ workspace: Workspace }>('PUT', `/api/workspaces/${encodeURIComponent(id)}/permissions`, input)).workspace,
       onChange: (cb) => on<null>('workspaces:changed', () => cb())
     },
     search: async (query: string, scope: 'all' | 'current', workspace?: string) => {

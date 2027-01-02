@@ -48,7 +48,8 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	wsParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
 
-	allWS := s.workspaces.list()
+	user, _ := s.auth.currentUser(r)
+	allWS := s.workspaces.listForUser(user, s.auth.enabled())
 	var targets []Workspace
 	if scope == "current" {
 		curDir := s.activeWorkspaceDir()
@@ -62,9 +63,6 @@ func (s *webServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 				targets = append(targets, ws)
 				break
 			}
-		}
-		if len(targets) == 0 {
-			targets = append(targets, Workspace{ID: "current", Name: filepath.Base(curDir), Path: curDir})
 		}
 	} else {
 		targets = allWS
