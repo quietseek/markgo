@@ -5257,18 +5257,8 @@ textarea {
   border-radius: 8px;
   background: var(--surface);
 }
-.perm-select {
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12px;
-  outline: none;
-}
-.perm-select:focus { border-color: var(--primary); }
-.perm-owner-select { max-width: 260px; min-width: 180px; }
+.perm-owner-select { width: 240px; flex: none; }
+.perm-member-select { width: 112px; flex: none; }
 .perm-empty { font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; }
 .perm-member-list {
   display: flex;

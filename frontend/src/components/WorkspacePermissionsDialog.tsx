@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Lock, Shield, Users } from 'lucide-react'
 import type { TeamUser, Workspace, WorkspacePermission } from '@shared/types'
 import { Modal } from './Modal'
+import { Select, type SelectOption } from './Select'
 import { toast } from '../lib/toast'
 
 interface Props {
@@ -116,14 +117,19 @@ export function WorkspacePermissionsDialog({ workspace, onClose, onSaved }: Prop
             {isAdmin && (
               <div className="perm-owner-row">
                 <span className="perm-label" style={{ margin: 0 }}>所有者</span>
-                <select className="perm-select perm-owner-select" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)}>
-                  <option value="">无（由管理员统一管理）</option>
-                  {users.map((u) => (
-                    <option key={u.email} value={u.email}>
-                      {u.displayName ? `${u.displayName} (${u.email})` : u.email}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  className="perm-owner-select"
+                  value={ownerEmail}
+                  onChange={setOwnerEmail}
+                  options={[
+                    { value: '', label: '无（由管理员统一管理）' },
+                    ...users.map((u): SelectOption => ({
+                      value: u.email,
+                      label: u.displayName || u.email,
+                      hint: u.displayName ? u.email : undefined
+                    }))
+                  ]}
+                />
               </div>
             )}
 
@@ -151,27 +157,23 @@ export function WorkspacePermissionsDialog({ workspace, onClose, onSaved }: Prop
                         ) : isOwner ? (
                           <span className="perm-role-badge">所有者（可管理）</span>
                         ) : (
-                          <select
-                            className="perm-select"
+                          <Select<WorkspacePermission | ''>
+                            className="perm-member-select"
                             value={visibility === 'shared' && curPerm === 'write' ? '' : curPerm}
-                            onChange={(e) => {
-                              const val = e.target.value as WorkspacePermission | ''
-                              setPerms((prev) => ({ ...prev, [email]: val }))
-                            }}
-                          >
-                            {visibility === 'shared' ? (
-                              <>
-                                <option value="">默认读写</option>
-                                <option value="read">仅只读</option>
-                              </>
-                            ) : (
-                              <>
-                                <option value="">无权限</option>
-                                <option value="read">只读</option>
-                                <option value="write">读写</option>
-                              </>
-                            )}
-                          </select>
+                            onChange={(val) => setPerms((prev) => ({ ...prev, [email]: val }))}
+                            options={
+                              visibility === 'shared'
+                                ? [
+                                    { value: '', label: '默认读写' },
+                                    { value: 'read', label: '仅只读' }
+                                  ]
+                                : [
+                                    { value: '', label: '无权限' },
+                                    { value: 'read', label: '只读' },
+                                    { value: 'write', label: '读写' }
+                                  ]
+                            }
+                          />
                         )}
                       </div>
                     )
