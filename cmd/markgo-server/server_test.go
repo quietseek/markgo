@@ -384,7 +384,25 @@ func TestWorkspaceManagementAndIsolation(t *testing.T) {
 		t.Fatalf("expected only legacy.md in default workspace, got %+v", defNodes)
 	}
 
-	// 4. 重命名知识库
+	// 4. 跨知识库移动文档及随行附件
+	_ = os.MkdirAll(filepath.Join(workspaces.defaultPath(), "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(workspaces.defaultPath(), "assets", "pic.png"), []byte("png"), 0o644)
+	_ = os.WriteFile(filepath.Join(workspaces.defaultPath(), "legacy.md"), []byte("# Legacy\n![p](assets/pic.png)\n"), 0o644)
+	resp, out = doReq(http.MethodPost, "/api/workspaces/move", map[string]any{
+		"path":              filepath.Join(workspaces.defaultPath(), "legacy.md"),
+		"targetWorkspaceId": createdID,
+	})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("cross-workspace move failed: status=%d out=%+v", resp.StatusCode, out)
+	}
+	if out["movedAssets"].(float64) != 1 {
+		t.Fatalf("expected 1 moved asset, got %+v", out)
+	}
+	if _, err := os.Stat(filepath.Join(createdPath, "assets", "pic.png")); err != nil {
+		t.Fatalf("expected pic.png moved into target workspace: %v", err)
+	}
+
+	// 5. 重命名知识库
 	resp, out = doReq(http.MethodPatch, "/api/workspaces/"+createdID, map[string]any{"name": "项目文档"})
 	if resp.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("rename workspace failed: %+v", out)

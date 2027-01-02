@@ -923,6 +923,7 @@ export interface MarkGoApi {
     create(name: string): Promise<Workspace>
     rename(id: string, name: string): Promise<Workspace>
     remove(id: string): Promise<void>
+    moveEntry(path: string, targetWorkspaceId: string): Promise<{ path: string; movedAssets: number; copiedAssets: number }>
     onChange(cb: () => void): () => void
   }
 }

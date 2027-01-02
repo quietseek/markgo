@@ -51,6 +51,7 @@ interface Props {
   onCreateWorkspace?(): void
   onRenameWorkspace?(ws: Workspace): void
   onDeleteWorkspace?(ws: Workspace): void
+  onMoveToWorkspace?(node: FileNode): void
   onOpenFile(path: string): void
   onOpenInNewWindow(path: string): void
   onRefresh(): void
@@ -600,6 +601,9 @@ export function Sidebar(props: Props) {
           {menu.node && (
             <>
               <button onClick={() => setRenaming(menu.node!.path)}>重命名</button>
+              {isWeb && props.workspaces && props.workspaces.length > 1 && props.onMoveToWorkspace && (
+                <button onClick={() => props.onMoveToWorkspace?.(menu.node!)}>移动到其他知识库…</button>
+              )}
               {caps.revealInFileManager && <button onClick={() => props.onReveal(menu.node!.path)}>在文件管理器中显示</button>}
               <div className="menu-sep" />
               <button className="danger" onClick={() => props.onDelete(menu.node!.path)}>

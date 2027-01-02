@@ -94,6 +94,18 @@ func startWorkspaceWatcher(root string, onChange func()) *workspaceWatcher {
 	return ww
 }
 
+func (ww *workspaceWatcher) UnwatchTree(root string) {
+	if ww == nil || ww.w == nil {
+		return
+	}
+	root = filepath.Clean(root)
+	for _, p := range ww.w.WatchList() {
+		if isWithin(filepath.Clean(p), root) {
+			_ = ww.w.Remove(p)
+		}
+	}
+}
+
 func (ww *workspaceWatcher) Close() {
 	if ww == nil {
 		return

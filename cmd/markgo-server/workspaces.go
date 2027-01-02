@@ -194,12 +194,20 @@ func (s *workspaceStore) getLocked(id string) (Workspace, bool) {
 	return w, true
 }
 
-func (s *workspaceStore) hasPath(p string) bool {
+func (s *workspaceStore) get(id string) (Workspace, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var n int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE path = ?`, filepath.Clean(p)).Scan(&n)
-	return n > 0
+	return s.getLocked(id)
+}
+
+func (s *workspaceStore) workspaceRootFor(targetPath string) string {
+	targetPath = filepath.Clean(targetPath)
+	for _, w := range s.list() {
+		if isWithin(targetPath, w.Path) {
+			return w.Path
+		}
+	}
+	return s.rootDir
 }
 
 // subWorkspacePaths 返回除根目录之外所有已注册知识库的目录集合，供根知识库 ListTree 过滤
@@ -349,6 +357,55 @@ func (s *webServer) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if sub == "move" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Path              string `json:"path"`
+			TargetWorkspaceID string `json:"targetWorkspaceId"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求格式无效"})
+			return
+		}
+		safeSrc, err := s.jail.resolve(req.Path, false)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		targetWS, ok := s.workspaces.get(req.TargetWorkspaceID)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "目标知识库不存在"})
+			return
+		}
+		srcRoot := s.workspaces.workspaceRootFor(safeSrc)
+		if filepath.Clean(srcRoot) == filepath.Clean(targetWS.Path) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "文件已在该知识库中"})
+			return
+		}
+		res, err := files.MoveWithAssets(safeSrc, targetWS.Path, srcRoot, s.store.Get().LocalAssetsDir)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if st, err := s.historyStore(); err == nil {
+			_ = st.MoveDocuments(safeSrc, res.Path)
+		}
+		s.backup.NotifyChange(res.Path)
+		s.sse.broadcast("fs:changed", nil)
+		log.Printf("[WS] moved %s -> %s (movedAssets=%d copiedAssets=%d)", safeSrc, res.Path, res.MovedAssets, res.CopiedAssets)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"path":         res.Path,
+			"movedAssets":  res.MovedAssets,
+			"copiedAssets": res.CopiedAssets,
+			"workspace":    targetWS,
+		})
+		return
+	}
+
 	id := sub
 	switch r.Method {
 	case http.MethodPatch:
@@ -368,6 +425,9 @@ func (s *webServer) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		s.sse.broadcast("workspaces:changed", nil)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	case http.MethodDelete:
+		if ws, ok := s.workspaces.get(id); ok {
+			s.watcher.UnwatchTree(ws.Path)
+		}
 		ws, err := s.workspaces.remove(id, s.jail)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})

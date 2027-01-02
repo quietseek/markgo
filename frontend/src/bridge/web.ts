@@ -372,6 +372,10 @@ export async function installWebBridge(): Promise<void> {
       remove: async (id: string) => {
         await userApi('DELETE', `/api/workspaces/${encodeURIComponent(id)}`)
       },
+      moveEntry: async (path: string, targetWorkspaceId: string) => {
+        const res = await userApi<{ path: string; movedAssets: number; copiedAssets: number }>('POST', '/api/workspaces/move', { path, targetWorkspaceId })
+        return { path: res.path, movedAssets: res.movedAssets ?? 0, copiedAssets: res.copiedAssets ?? 0 }
+      },
       onChange: (cb) => on<null>('workspaces:changed', () => cb())
     }
   }

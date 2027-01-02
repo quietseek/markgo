@@ -635,15 +635,19 @@ func (s *webServer) dispatchRPC(clientID, method string, args []json.RawMessage)
 		if err != nil {
 			return nil, err
 		}
-		moved, err := files.MoveEntry(safeSrc, safeDst)
+		srcRoot := s.jail.workspace
+		if s.workspaces != nil {
+			srcRoot = s.workspaces.workspaceRootFor(safeSrc)
+		}
+		res, err := files.MoveWithAssets(safeSrc, safeDst, srcRoot, s.store.Get().LocalAssetsDir)
 		if err != nil {
 			return nil, err
 		}
 		if st, err := s.historyStore(); err == nil {
-			_ = st.MoveDocuments(safeSrc, moved)
+			_ = st.MoveDocuments(safeSrc, res.Path)
 		}
-		s.backup.NotifyChange(moved)
-		return moved, nil
+		s.backup.NotifyChange(res.Path)
+		return res.Path, nil
 	case "fs/remove":
 		p, _ := decodeArg[string](args, 0)
 		safe, err := s.jail.resolve(p, false)

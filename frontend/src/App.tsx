@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Code2, FileCode, FileOutput, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
+import { Code2, FileCode, FileOutput, Folder, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
 import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
 import { WindowControls } from './components/WindowControls'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
+import { Modal } from './components/Modal'
 import { AboutDialog, type UpdateState } from './components/AboutDialog'
 import { PublishDialog } from './components/PublishDialog'
 import { ExportDialog } from './components/ExportDialog'
@@ -45,6 +46,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [tree, setTree] = useState<FileNode[]>([])
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [moveNode, setMoveNode] = useState<FileNode | null>(null)
   const [doc, setDoc] = useState<Doc | null>(null)
   const [tabs, setTabs] = useState<DocumentTab[]>([])
   const tabsRef = useRef<DocumentTab[]>([])
@@ -572,6 +574,32 @@ export function App() {
     [flushSave, refreshTree, commitTabs]
   )
 
+  const moveNodeToWorkspace = useCallback(async (node: FileNode, target: Workspace) => {
+    if (!api.workspaces) return
+    if (chatBusy()) { toast('请先结束当前 AI 对话并完成修改审阅', 'info'); return }
+    try {
+      const cur = latest.current.doc
+      const affectsCurrent = !!cur && (cur.path === node.path || isInside(cur.path, node.path))
+      if (affectsCurrent) await flushSave()
+      const res = await api.workspaces.moveEntry(node.path, target.id)
+      const oldKey = documentKey(node.path)
+      const remaining = tabsRef.current.filter((tab) => documentKey(tab.path) !== oldKey && !documentKey(tab.path).startsWith(oldKey + '/'))
+      commitTabs(remaining)
+      setMoveNode(null)
+      if (affectsCurrent) {
+        const nextTab = remaining[0]
+        if (nextTab && !nextTab.isScratch) await loadDoc(nextTab.path)
+        else await openScratch()
+      }
+      await refreshTree()
+      const totalAssets = res.movedAssets + res.copiedAssets
+      const assetNote = totalAssets > 0 ? `（含 ${totalAssets} 个随行附件）` : ''
+      toast(`已移动到「${target.name}」${assetNote}`, 'success')
+    } catch (err) {
+      toast((err as Error).message || '跨知识库移动失败', 'error')
+    }
+  }, [flushSave, commitTabs, loadDoc, openScratch, refreshTree])
+
   const deleteEntry = useCallback(
     async (path: string) => {
       const ok = await confirmDialog({
@@ -928,6 +956,7 @@ export function App() {
             onCreateWorkspace={isWeb ? () => void createWorkspace() : undefined}
             onRenameWorkspace={isWeb ? (ws) => void renameWorkspace(ws) : undefined}
             onDeleteWorkspace={isWeb ? (ws) => void deleteWorkspace(ws) : undefined}
+            onMoveToWorkspace={isWeb ? (node) => setMoveNode(node) : undefined}
             onOpenFile={(p) => void requestFile(p)}
             onOpenInNewWindow={(p) => void requestFile(p, true)}
             onRefresh={() => refreshTree()}
@@ -1117,6 +1146,35 @@ export function App() {
         />
       )}
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      {moveNode && (
+        <Modal title="移动到其他知识库" width={420} onClose={() => setMoveNode(null)}>
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p className="note" style={{ margin: 0 }}>
+              将「{moveNode.name}」移动到目标知识库，文档引用的本地图片与附件将自动随文章一并迁移（若被当前知识库其他文章共用则保留原件并复制）。
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {workspaces
+                .filter((w) => w.path !== settings.lastWorkspace)
+                .map((w) => (
+                  <button
+                    key={w.id}
+                    className="btn"
+                    style={{ justifyContent: 'flex-start', gap: 8, padding: '9px 12px' }}
+                    onClick={() => void moveNodeToWorkspace(moveNode, w)}
+                  >
+                    <Folder size={15} />
+                    <span>{w.name}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+          <div className="modal-footer">
+            <button className="btn" onClick={() => setMoveNode(null)}>
+              取消
+            </button>
+          </div>
+        </Modal>
+      )}
       {dialog === 'about' && <AboutDialog update={update} onCheck={() => void checkUpdate(true)} onClose={() => setDialog(null)} />}
       <ConfirmHost />
       <Toasts />
