@@ -53,13 +53,29 @@ Download the installer from [Releases](https://github.com/quietseek/markgo/relea
 
 ### Docker Deployment
 
-Copy the environment template and start (or pull the multi-arch image `ghcr.io/quietseek/markgo:latest`):
+Pull the prebuilt multi-arch image (`linux/amd64` / `linux/arm64`, with `pandoc-cli` included), save the following as `docker-compose.yml`, and run `docker compose up -d`:
 
-```bash
-cp .env.example .env
-# Set MARKGO_ADMIN_EMAIL / MARKGO_ADMIN_PASSWORD / MARKGO_SECRET_KEY as needed
-docker compose up -d --build
+```yaml
+services:
+  markgo:
+    image: ghcr.io/quietseek/markgo:latest
+    container_name: markgo
+    ports:
+      - "8080:8080"
+    environment:
+      # Initial admin account on first boot; leave empty for no-login mode
+      MARKGO_ADMIN_EMAIL: admin@example.com
+      MARKGO_ADMIN_PASSWORD: change-me
+      # Set a fixed random string (e.g. openssl rand -hex 32) to keep sessions across restarts
+      MARKGO_SECRET_KEY: replace-with-a-random-secret
+      TZ: Asia/Shanghai
+    volumes:
+      - ./notes:/workspace
+      - ./data:/data
+    restart: unless-stopped
 ```
+
+To build from source instead, clone the repo, copy `.env.example` to `.env`, and run `docker compose up -d --build`.
 
 Open `http://localhost:8080` and install it as a standalone **PWA** from your browser address bar (or "Add to Home Screen" on mobile).
 

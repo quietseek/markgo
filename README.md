@@ -50,13 +50,29 @@
 
 ### Docker 部署
 
-复制环境变量模板并启动（也支持直接拉取多架构镜像 `ghcr.io/quietseek/markgo:latest`）：
+直接拉取多架构镜像（`linux/amd64` / `linux/arm64`，已内置 `pandoc-cli`），保存为 `docker-compose.yml` 后运行 `docker compose up -d` 即可：
 
-```bash
-cp .env.example .env
-# 按需填写 MARKGO_ADMIN_EMAIL / MARKGO_ADMIN_PASSWORD / MARKGO_SECRET_KEY
-docker compose up -d --build
+```yaml
+services:
+  markgo:
+    image: ghcr.io/quietseek/markgo:latest
+    container_name: markgo
+    ports:
+      - "8080:8080"
+    environment:
+      # 首次启动创建管理员账号，留空则免登录启动
+      MARKGO_ADMIN_EMAIL: admin@example.com
+      MARKGO_ADMIN_PASSWORD: change-me
+      # 建议设为固定随机串（如 openssl rand -hex 32），重启不掉登录态
+      MARKGO_SECRET_KEY: replace-with-a-random-secret
+      TZ: Asia/Shanghai
+    volumes:
+      - ./notes:/workspace
+      - ./data:/data
+    restart: unless-stopped
 ```
+
+如需从源码自行构建，可克隆仓库后复制 `.env.example` 为 `.env`，再运行 `docker compose up -d --build`。
 
 启动后访问 `http://localhost:8080`，浏览器地址栏可直接安装为 **PWA 独立应用**（手机端支持添加到主屏幕）。
 
