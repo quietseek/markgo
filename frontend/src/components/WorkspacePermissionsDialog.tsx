@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Lock, Shield, Users } from 'lucide-react'
-import type { TeamUser, Workspace, WorkspaceMember, WorkspacePermission } from '@shared/types'
+import { Loader2, Lock, Shield, Users } from 'lucide-react'
+import type { TeamUser, Workspace, WorkspacePermission } from '@shared/types'
 import { Modal } from './Modal'
 import { toast } from '../lib/toast'
 
@@ -78,161 +78,118 @@ export function WorkspacePermissionsDialog({ workspace, onClose, onSaved }: Prop
 
   return (
     <Modal title={`权限设置 · ${workspace.name}`} onClose={onClose} width={520}>
-      {loading ? (
-        <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>正在加载权限配置…</div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>可见范围</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button
-                type="button"
-                className={`btn${visibility === 'shared' ? ' primary' : ''}`}
-                style={{ justifyContent: 'flex-start', padding: '10px 12px', gap: 8 }}
-                onClick={() => setVisibility('shared')}
-              >
-                <Users size={15} />
-                <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>全员共享</div>
-                  <div style={{ fontSize: 11, opacity: 0.8 }}>所有成员默认可读写</div>
-                </div>
-              </button>
-              <button
-                type="button"
-                className={`btn${visibility === 'private' ? ' primary' : ''}`}
-                style={{ justifyContent: 'flex-start', padding: '10px 12px', gap: 8 }}
-                onClick={() => setVisibility('private')}
-              >
-                <Lock size={15} />
-                <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>仅指定成员</div>
-                  <div style={{ fontSize: 11, opacity: 0.8 }}>按成员分配只读 / 读写</div>
-                </div>
-              </button>
-            </div>
+      <div className="modal-body perm-dialog-body">
+        {loading ? (
+          <div className="perm-loading">
+            <Loader2 size={15} className="spin" /> 正在加载权限配置…
           </div>
-
-          {isAdmin && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <span style={{ fontSize: 13, color: 'var(--text)' }}>所有者</span>
-              <select
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
-                style={{
-                  minWidth: 220,
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg)',
-                  color: 'var(--text)',
-                  fontSize: 13
-                }}
-              >
-                <option value="">无（由管理员统一管理）</option>
-                {users.map((u) => (
-                  <option key={u.email} value={u.email}>
-                    {u.displayName ? `${u.displayName} (${u.email})` : u.email}
-                  </option>
-                ))}
-              </select>
+        ) : (
+          <>
+            <div className="perm-section">
+              <div className="perm-label">可见范围</div>
+              <div className="perm-vis-grid">
+                <button
+                  type="button"
+                  className={`perm-vis-card${visibility === 'shared' ? ' active' : ''}`}
+                  onClick={() => setVisibility('shared')}
+                >
+                  <Users size={16} className="perm-vis-icon" />
+                  <div className="perm-vis-text">
+                    <div className="perm-vis-title">全员共享</div>
+                    <div className="perm-vis-desc">所有成员默认可读写</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  className={`perm-vis-card${visibility === 'private' ? ' active' : ''}`}
+                  onClick={() => setVisibility('private')}
+                >
+                  <Lock size={16} className="perm-vis-icon" />
+                  <div className="perm-vis-text">
+                    <div className="perm-vis-title">仅指定成员</div>
+                    <div className="perm-vis-desc">按成员分配只读 / 读写</div>
+                  </div>
+                </button>
+              </div>
             </div>
-          )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>成员权限</div>
-            {users.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 0' }}>暂无团队成员，可在「设置 → 团队成员」中添加。</div>
-            ) : (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  maxHeight: 240,
-                  overflowY: 'auto',
-                  border: '1px solid var(--border)',
-                  borderRadius: 8
-                }}
-              >
-                {users.map((u, idx) => {
-                  const email = u.email.toLowerCase()
-                  const isUserAdmin = u.role === 'admin'
-                  const isOwner = ownerEmail.toLowerCase() === email
-                  const curPerm = perms[email] ?? ''
-                  return (
-                    <div
-                      key={u.email}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        padding: '8px 12px',
-                        borderTop: idx > 0 ? '1px solid var(--border)' : undefined
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {u.displayName || u.email}
-                        </div>
-                        {u.displayName && (
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {u.email}
-                          </div>
-                        )}
-                      </div>
-                      {isUserAdmin ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-                          <Shield size={13} /> 管理员（全部权限）
-                        </span>
-                      ) : isOwner ? (
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>所有者（可管理）</span>
-                      ) : (
-                        <select
-                          value={visibility === 'shared' && curPerm === 'write' ? '' : curPerm}
-                          onChange={(e) => {
-                            const val = e.target.value as WorkspacePermission | ''
-                            setPerms((prev) => ({ ...prev, [email]: val }))
-                          }}
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: 6,
-                            border: '1px solid var(--border)',
-                            background: 'var(--bg)',
-                            color: 'var(--text)',
-                            fontSize: 12
-                          }}
-                        >
-                          {visibility === 'shared' ? (
-                            <>
-                              <option value="">默认读写</option>
-                              <option value="read">仅只读</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="">无权限</option>
-                              <option value="read">只读</option>
-                              <option value="write">读写</option>
-                            </>
-                          )}
-                        </select>
-                      )}
-                    </div>
-                  )
-                })}
+            {isAdmin && (
+              <div className="perm-owner-row">
+                <span className="perm-label" style={{ margin: 0 }}>所有者</span>
+                <select className="perm-select perm-owner-select" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)}>
+                  <option value="">无（由管理员统一管理）</option>
+                  {users.map((u) => (
+                    <option key={u.email} value={u.email}>
+                      {u.displayName ? `${u.displayName} (${u.email})` : u.email}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
-          </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <button type="button" className="btn" onClick={onClose} disabled={saving}>
-              取消
-            </button>
-            <button type="button" className="btn primary" onClick={() => void save()} disabled={saving}>
-              {saving ? '保存中…' : '保存权限'}
-            </button>
-          </div>
-        </div>
-      )}
+            <div className="perm-section">
+              <div className="perm-label">成员权限</div>
+              {users.length === 0 ? (
+                <div className="perm-empty">暂无团队成员，可在「设置 → 团队成员」中添加。</div>
+              ) : (
+                <div className="perm-member-list">
+                  {users.map((u) => {
+                    const email = u.email.toLowerCase()
+                    const isUserAdmin = u.role === 'admin'
+                    const isOwner = ownerEmail.toLowerCase() === email
+                    const curPerm = perms[email] ?? ''
+                    return (
+                      <div key={u.email} className="perm-member-row">
+                        <div className="perm-member-info">
+                          <div className="perm-member-name">{u.displayName || u.email}</div>
+                          {u.displayName && <div className="perm-member-email">{u.email}</div>}
+                        </div>
+                        {isUserAdmin ? (
+                          <span className="perm-role-badge">
+                            <Shield size={13} /> 管理员（全部权限）
+                          </span>
+                        ) : isOwner ? (
+                          <span className="perm-role-badge">所有者（可管理）</span>
+                        ) : (
+                          <select
+                            className="perm-select"
+                            value={visibility === 'shared' && curPerm === 'write' ? '' : curPerm}
+                            onChange={(e) => {
+                              const val = e.target.value as WorkspacePermission | ''
+                              setPerms((prev) => ({ ...prev, [email]: val }))
+                            }}
+                          >
+                            {visibility === 'shared' ? (
+                              <>
+                                <option value="">默认读写</option>
+                                <option value="read">仅只读</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="">无权限</option>
+                                <option value="read">只读</option>
+                                <option value="write">读写</option>
+                              </>
+                            )}
+                          </select>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="modal-footer">
+        <button type="button" className="btn" onClick={onClose} disabled={saving}>
+          取消
+        </button>
+        <button type="button" className="btn primary" onClick={() => void save()} disabled={loading || saving}>
+          {saving ? '保存中…' : '保存权限'}
+        </button>
+      </div>
     </Modal>
   )
 }
