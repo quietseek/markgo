@@ -198,6 +198,18 @@ export interface SearchHit {
   updatedAt: string
 }
 
+export interface UploadEntry {
+  file: File
+  relativePath: string
+}
+
+export interface FileUploadResult {
+  uploaded: number
+  skipped: number
+  firstDocPath?: string
+  files: string[]
+}
+
 export interface TrashItem {
   name: string
   displayName: string
@@ -956,4 +968,6 @@ export interface MarkGoApi {
     remove(name: string): Promise<void>
     empty(): Promise<void>
   }
+  /** Web 服务端上传本地文件或文件夹到指定目录 */
+  uploadFiles?(targetDir: string, entries: UploadEntry[]): Promise<FileUploadResult>
 }

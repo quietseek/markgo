@@ -226,6 +226,7 @@ func (s *webServer) routes() http.Handler {
 	protected.HandleFunc("/api/rpc/", s.handleRPC)
 	protected.HandleFunc("/api/events", s.sse.handleEvents)
 	protected.HandleFunc("/api/themes/upload", s.handleThemeUpload)
+	protected.HandleFunc("/api/upload", s.handleUpload)
 	protected.HandleFunc("/api/download/", s.handleDownload)
 	protected.HandleFunc("/api/users", s.auth.handleUsers)
 	protected.HandleFunc("/api/users/", s.auth.handleUsers)

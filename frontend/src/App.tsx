@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, FileCode, FileOutput, Folder, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
-import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type SearchHit, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
+import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type SearchHit, type UploadEntry, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -414,6 +414,28 @@ export function App() {
     const dir = await api.fs.openFolder()
     if (dir) await requestWorkspace(dir)
   }, [requestWorkspace])
+
+  const uploadEntries = useCallback(
+    async (targetDir: string, entries: UploadEntry[]) => {
+      if (!api.uploadFiles || !entries.length) return
+      try {
+        const res = await api.uploadFiles(targetDir, entries)
+        await refreshTree()
+        if (res.uploaded === 0) {
+          toast(res.skipped > 0 ? `未导入有效文件（已跳过 ${res.skipped} 项）` : '未导入任何文件', 'info')
+          return
+        }
+        const suffix = res.skipped > 0 ? `（跳过 ${res.skipped} 项）` : ''
+        toast(`已上传 ${res.uploaded} 个文件${suffix}`, 'success')
+        if (res.uploaded === 1 && res.firstDocPath) {
+          await requestFile(res.firstDocPath)
+        }
+      } catch (err) {
+        toast((err as Error).message || '上传失败', 'error')
+      }
+    },
+    [refreshTree, requestFile]
+  )
 
   const closeWorkspace = useCallback(async () => {
     await updateSettings({ lastWorkspace: undefined })
@@ -994,6 +1016,7 @@ export function App() {
             onMoveToWorkspace={isWeb ? (node) => setMoveNode(node) : undefined}
             onQuickSearch={api.search ? () => setDialog('search') : undefined}
             onOpenTrash={api.trash ? () => setDialog('trash') : undefined}
+            onUpload={api.uploadFiles ? (dir, entries) => void uploadEntries(dir, entries) : undefined}
             onOpenFile={(p) => void requestFile(p)}
             onOpenInNewWindow={(p) => void requestFile(p, true)}
             onRefresh={() => refreshTree()}

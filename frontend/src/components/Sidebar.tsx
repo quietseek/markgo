@@ -21,9 +21,10 @@ import {
   RefreshCw,
   Search,
   Settings,
-  Trash2
+  Trash2,
+  Upload
 } from 'lucide-react'
-import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode, type Workspace } from '@shared/types'
+import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode, type UploadEntry, type Workspace } from '@shared/types'
 import type { HeadingInfo } from './Editor'
 import type { OutlineLevelRange } from '../lib/outline'
 import { OutlinePanel } from './OutlinePanel'
@@ -56,6 +57,7 @@ interface Props {
   onMoveToWorkspace?(node: FileNode): void
   onQuickSearch?(): void
   onOpenTrash?(): void
+  onUpload?(targetDir: string, entries: UploadEntry[]): void
   onOpenFile(path: string): void
   onOpenInNewWindow(path: string): void
   onRefresh(): void
@@ -100,6 +102,54 @@ function flatten(nodes: FileNode[], out: FileNode[] = []): FileNode[] {
 const collator = new Intl.Collator('zh-CN', { numeric: true })
 const displayName = (node: FileNode) => (node.type === 'file' ? node.name.replace(/\.(md|markdown)$/i, '') : node.name)
 
+type WebkitEntry = {
+  isFile: boolean
+  isDirectory: boolean
+  name: string
+  file?: (cb: (f: File) => void, err?: (e: unknown) => void) => void
+  createReader?: () => { readEntries: (cb: (entries: WebkitEntry[]) => void, err?: (e: unknown) => void) => void }
+}
+
+async function readEntryRecursive(entry: WebkitEntry, prefix: string, out: UploadEntry[]): Promise<void> {
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File | null>((resolve) => entry.file!((f) => resolve(f), () => resolve(null)))
+    if (file) out.push({ file, relativePath: prefix ? `${prefix}/${file.name}` : file.name })
+    return
+  }
+  if (entry.isDirectory && entry.createReader) {
+    const reader = entry.createReader()
+    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name
+    while (true) {
+      const batch = await new Promise<WebkitEntry[]>((resolve) => reader.readEntries((items) => resolve(items), () => resolve([])))
+      if (!batch.length) break
+      for (const child of batch) {
+        await readEntryRecursive(child, nextPrefix, out)
+      }
+    }
+  }
+}
+
+async function extractDroppedEntries(dt: DataTransfer): Promise<UploadEntry[]> {
+  const out: UploadEntry[] = []
+  const items = Array.from(dt.items ?? [])
+  const webkitEntries: WebkitEntry[] = []
+  for (const item of items) {
+    const raw = (item as DataTransferItem & { webkitGetAsEntry?: () => unknown }).webkitGetAsEntry?.() as WebkitEntry | null | undefined
+    if (raw) webkitEntries.push(raw)
+  }
+  if (webkitEntries.length > 0) {
+    for (const entry of webkitEntries) {
+      await readEntryRecursive(entry, '', out)
+    }
+    return out
+  }
+  for (const file of Array.from(dt.files ?? [])) {
+    const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+    out.push({ file, relativePath: rel })
+  }
+  return out
+}
+
 export function Sidebar(props: Props) {
   const caps = window.markgo.capabilities ?? DESKTOP_CAPABILITIES
   const isWeb = caps.runtime === 'web'
@@ -109,6 +159,10 @@ export function Sidebar(props: Props) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [wsMenu, setWsMenu] = useState<{ x: number; y: number } | null>(null)
+  const [uploadMenu, setUploadMenu] = useState<{ x: number; y: number; dir: string } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const folderInputRef = useRef<HTMLInputElement>(null)
+  const uploadTargetRef = useRef<string>('')
   // 拖动中的路径与当前的放置目标文件夹
   const dragging = useRef<string | null>(null)
   const [dropDir, setDropDir] = useState<string | null>(null)
@@ -118,10 +172,40 @@ export function Sidebar(props: Props) {
     [props.tree]
   )
 
+  const triggerUpload = (dir: string, kind: 'files' | 'folder') => {
+    uploadTargetRef.current = dir
+    if (kind === 'files') fileInputRef.current?.click()
+    else folderInputRef.current?.click()
+  }
+
+  const handleInputUpload = (list: FileList | null) => {
+    const dir = uploadTargetRef.current || props.workspace
+    if (!list || !list.length || !dir || !props.onUpload) return
+    const entries: UploadEntry[] = Array.from(list).map((file) => ({
+      file,
+      relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+    }))
+    props.onUpload(dir, entries)
+  }
+
+  const isExternalFileDrag = (e: DragEvent) =>
+    !dragging.current && !!props.onUpload && Array.from(e.dataTransfer.types ?? []).includes('Files')
+
   const canDropFrom = (src: string, dir: string) => dir !== dirname(src) && dir !== src && !isInside(dir, src)
   const canDrop = (dir: string) => !!dragging.current && canDropFrom(dragging.current, dir)
   // 拖到文件夹上为移入该文件夹，拖到文件上为移入文件所在的文件夹，拖到空白处为移到笔记库根目录
   const dragOver = (e: DragEvent, dir: string, expandPath?: string) => {
+    if (isExternalFileDrag(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'copy'
+      if (dropDir !== dir) {
+        setDropDir(dir)
+        window.clearTimeout(expandTimer.current)
+        if (expandPath && !expanded.has(expandPath)) expandTimer.current = window.setTimeout(() => toggle(expandPath), 700)
+      }
+      return
+    }
     if (!dragging.current) return
     e.stopPropagation()
     if (!canDrop(dir)) {
@@ -139,6 +223,16 @@ export function Sidebar(props: Props) {
     }
   }
   const drop = (e: DragEvent, dir: string) => {
+    if (isExternalFileDrag(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      endDrag()
+      const dt = e.dataTransfer
+      void extractDroppedEntries(dt).then((entries) => {
+        if (entries.length > 0 && dir) props.onUpload?.(dir, entries)
+      })
+      return
+    }
     e.preventDefault()
     e.stopPropagation()
     const src = dragging.current
@@ -152,10 +246,11 @@ export function Sidebar(props: Props) {
   }
 
   useEffect(() => {
-    if (!menu && !wsMenu) return
+    if (!menu && !wsMenu && !uploadMenu) return
     const close = () => {
       setMenu(null)
       setWsMenu(null)
+      setUploadMenu(null)
     }
     window.addEventListener('click', close)
     window.addEventListener('blur', close)
@@ -163,7 +258,7 @@ export function Sidebar(props: Props) {
       window.removeEventListener('click', close)
       window.removeEventListener('blur', close)
     }
-  }, [menu, wsMenu])
+  }, [menu, wsMenu, uploadMenu])
 
   // 打开文件时自动展开其所在目录
   useEffect(() => {
@@ -371,6 +466,21 @@ export function Sidebar(props: Props) {
               <button className="icon-btn sm" title="新建文件夹" onClick={() => props.onCreate(props.workspace!, 'dir')}>
                 <FolderPlus size={15} />
               </button>
+              {props.onUpload && (
+                <button
+                  className="icon-btn sm"
+                  title="上传文档或文件夹（也可直接拖入侧边栏）"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setMenu(null)
+                    setWsMenu(null)
+                    setUploadMenu(uploadMenu ? null : { x: r.left, y: r.bottom + 4, dir: props.workspace! })
+                  }}
+                >
+                  <Upload size={14} />
+                </button>
+              )}
               <button
                 className="icon-btn sm"
                 title={props.view === 'tree' ? '切换为平铺列表' : '切换为文件树'}
@@ -384,19 +494,21 @@ export function Sidebar(props: Props) {
             </div>
             {outsideCard}
             <div
-              className={`tree${props.view === 'tree' && dropDir === props.workspace ? ' drop-target' : ''}`}
+              className={`tree${dropDir === props.workspace ? ' drop-target' : ''}`}
               onContextMenu={(e) => {
                 e.preventDefault()
                 setMenu({ x: e.clientX, y: e.clientY, node: null })
               }}
-              onDragOver={(e) => props.view === 'tree' && dragOver(e, props.workspace!)}
+              onDragOver={(e) => (props.view === 'tree' || isExternalFileDrag(e)) && dragOver(e, props.workspace!)}
               onDragLeave={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropDir(null)
               }}
-              onDrop={(e) => props.view === 'tree' && drop(e, props.workspace!)}
+              onDrop={(e) => (props.view === 'tree' || isExternalFileDrag(e)) && drop(e, props.workspace!)}
             >
               {!props.tree.length ? (
-                <div className="sidebar-empty">文件夹中还没有 Markdown 笔记</div>
+                <div className="sidebar-empty">
+                  {props.onUpload ? '暂无笔记，可新建或直接拖入文档 / 文件夹' : '文件夹中还没有 Markdown 笔记'}
+                </div>
               ) : props.view === 'tree' ? (
                 renderNodes(props.tree, 0)
               ) : (
@@ -597,12 +709,42 @@ export function Sidebar(props: Props) {
         </div>
       )}
 
+      {uploadMenu && (
+        <div className="context-menu" style={{ top: uploadMenu.y, left: uploadMenu.x }} onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => {
+              const dir = uploadMenu.dir
+              setUploadMenu(null)
+              triggerUpload(dir, 'files')
+            }}
+          >
+            上传文件…
+          </button>
+          <button
+            onClick={() => {
+              const dir = uploadMenu.dir
+              setUploadMenu(null)
+              triggerUpload(dir, 'folder')
+            }}
+          >
+            上传文件夹…
+          </button>
+        </div>
+      )}
+
       {menu && (
         <div className="context-menu" style={{ top: menu.y, left: menu.x }}>
           {(!menu.node || menu.node.type === 'dir') && (
             <>
               <button onClick={() => props.onCreate(menu.node?.path || props.workspace!, 'file')}>新建笔记</button>
               <button onClick={() => props.onCreate(menu.node?.path || props.workspace!, 'dir')}>新建文件夹</button>
+              {props.onUpload && (
+                <>
+                  <div className="menu-sep" />
+                  <button onClick={() => triggerUpload(menu.node?.path || props.workspace!, 'files')}>上传文件…</button>
+                  <button onClick={() => triggerUpload(menu.node?.path || props.workspace!, 'folder')}>上传文件夹…</button>
+                </>
+              )}
             </>
           )}
           {menu.node?.type === 'file' && (
@@ -626,6 +768,36 @@ export function Sidebar(props: Props) {
             </>
           )}
         </div>
+      )}
+      {props.onUpload && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              handleInputUpload(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <input
+            ref={(el) => {
+              folderInputRef.current = el
+              if (el) {
+                el.setAttribute('webkitdirectory', '')
+                el.setAttribute('directory', '')
+              }
+            }}
+            type="file"
+            multiple
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              handleInputUpload(e.target.files)
+              e.target.value = ''
+            }}
+          />
+        </>
       )}
     </aside>
   )

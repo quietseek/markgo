@@ -1,5 +1,5 @@
 // window.markgo 的 Web 服务端实现：通过 HTTP RPC + SSE 与 cmd/markgo-server 通信，不依赖 @wailsio/runtime。
-import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type SearchHit, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TrashItem, type TyporaThemeImport, type UpdateProgress, type Workspace } from '@shared/types'
+import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type FileUploadResult, type MarkGoApi, type SearchHit, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TrashItem, type TyporaThemeImport, type UpdateProgress, type UploadEntry, type Workspace } from '@shared/types'
 import { toBase64, WEB_SHORTCUTS, writeHtml, writeImage } from './shared'
 import { promptDialog } from '../lib/confirm'
 
@@ -393,6 +393,33 @@ export async function installWebBridge(): Promise<void> {
       },
       empty: async () => {
         await userApi('DELETE', '/api/trash')
+      }
+    },
+    uploadFiles: async (targetDir: string, entries: UploadEntry[]): Promise<FileUploadResult> => {
+      const form = new FormData()
+      form.append('targetDir', targetDir)
+      for (const entry of entries) {
+        form.append('paths', entry.relativePath || entry.file.name)
+        form.append('files', entry.file, entry.file.name)
+      }
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: form
+      })
+      if (res.status === 401) {
+        window.dispatchEvent(new CustomEvent('markgo:auth-required'))
+        throw new Error('登录已过期，请重新登录')
+      }
+      const body = (await res.json().catch(() => ({}))) as Partial<FileUploadResult> & { error?: string }
+      if (!res.ok) {
+        throw new Error(body.error || `上传失败（HTTP ${res.status}）`)
+      }
+      return {
+        uploaded: body.uploaded ?? 0,
+        skipped: body.skipped ?? 0,
+        firstDocPath: body.firstDocPath,
+        files: body.files ?? []
       }
     }
   }
