@@ -4,6 +4,49 @@
 
 介绍页顶部的「新版本」提示取自版本小节里的 `<!-- 亮点：... -->`（在 GitHub Release 中不显示），没有写就截取第一条说明的开头。
 
+## v0.8.0
+
+<!-- 亮点：新增 Docker 部署 / PWA、个人多知识库、跨工作区移动、全局搜索及 OpenAI 兼容 AI 模型支持 -->
+
+### 新增功能
+
+- **Docker 部署 / Web 模式**：
+  - 新增独立服务端 `markgo-server`、`Dockerfile`、`docker-compose.yml`、`.env.example` 以及 GitHub Actions 多架构 Docker 镜像构建（`ghcr.io/quietseek/markgo:latest`，支持 `linux/amd64` / `linux/arm64`）。
+  - 支持通过环境变量 `MARKGO_ADMIN_EMAIL` / `MARKGO_ADMIN_PASSWORD` 初始化邮箱密码管理员账号（SQLite `users.db` 持久化），支持 RBAC 多账号管理，也可留空免登录使用。
+  - 支持 PWA 安装到桌面或手机主屏，并为移动端适配侧边栏和 AI 面板抽屉布局。
+- **个人多知识库**：
+  - 在 `/workspace/` 下按平级目录管理多个知识库（`/workspace/default`、`/workspace/<名称>` 等），支持侧边栏切换、新建、重命名和删除。
+  - 支持将笔记或整个文件夹跨知识库移动，自动处理随行本地图片及附件（独享资源随文件迁移、共享资源复制、相对路径自动重写）。
+- **OpenAI 兼容 AI 模型**：
+  - 桌面端和 Web 端均支持接入 OpenAI、DeepSeek、OpenRouter、硅基流动、通义千问、Ollama 等 OpenAI 兼容 HTTP 接口，延续段落级 / 词级差异审阅体验。
+- **全局快速搜索 / 回收站恢复**：
+  - 新增 `Ctrl/⌘ + K` 全局搜索弹框，支持跨全部或当前知识库按文件名和全文检索，支持键盘上下导航和最近文档快捷入口。
+  - 新增 Web 回收站界面，支持查看已删除文件、一键恢复及清空回收站；侧边栏同步恢复 Web 端云备份状态指示。
+
+### 修复问题
+
+- 修复 AI 流式写入或整篇替换文档后，左侧大纲面板未及时刷新的问题。
+- 修复带 YAML 元信息（Front Matter）的文档导出 PDF 时首行 `<h1>` 触发分页导致第一页空白的问题，并隐藏打印时的 Web 标签栏。
+- 修复 Web 端在无 Pandoc 环境下的导出格式展示问题；Docker 镜像默认集成 `pandoc-cli`（支持 DOCX / EPUB / PPTX / LaTeX 导出，可通过 `INSTALL_PANDOC=0` 构建精简版）。
+- 修复 Windows 下删除含子目录的知识库时因文件监听句柄未释放导致的权限拒绝错误。
+
+### 优化改进
+
+- 规范 Web 端全部 RPC 路径为 `/api/rpc/<domain>/<action>`，补全 `[HTTP]`、`[RPC]`、`[AUTH]`、`[SSE]`、`[AI]` 结构化服务端日志。
+- 统一替换浏览器原生 `window.prompt`，改用应用内样式一致的输入确认弹框。
+- 重写中英文 README 并更新官网介绍页。
+
+### 下载地址
+
+| 系统 | 安装包 |
+| --- | --- |
+| macOS（Apple 芯片 / Intel 通用） | [MarkGo-0.8.0-mac-universal.dmg](https://github.com/quietseek/markgo/releases/download/v0.8.0/MarkGo-0.8.0-mac-universal.dmg) |
+| Windows 10 / 11 | [MarkGo-0.8.0-win-x64-setup.exe](https://github.com/quietseek/markgo/releases/download/v0.8.0/MarkGo-0.8.0-win-x64-setup.exe) |
+| Linux（Debian / Ubuntu） | [MarkGo-0.8.0-linux-amd64.deb](https://github.com/quietseek/markgo/releases/download/v0.8.0/MarkGo-0.8.0-linux-amd64.deb) |
+| Docker（amd64 / arm64） | `ghcr.io/quietseek/markgo:0.8.0` / `ghcr.io/quietseek/markgo:latest` |
+
+> Windows 需要 WebView2 运行时（系统通常已自带，安装程序会自动补装）；Linux 需要 GTK 4 和 WebKitGTK 6.0（Ubuntu 24.04+ / Debian 13+）。
+
 ## v0.7.8
 
 <!-- 亮点：内置排版主题与 Typora 主题默认针对整个软件外壳生效，标题栏、侧边栏、工具栏、状态栏与编辑区视觉统一 -->
