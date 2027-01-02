@@ -185,6 +185,27 @@ export interface Workspace {
   updatedAt: string
 }
 
+export interface SearchHit {
+  path: string
+  name: string
+  workspaceId: string
+  workspaceName: string
+  workspacePath: string
+  relPath: string
+  snippet?: string
+  line?: number
+  matchType: 'recent' | 'title' | 'content'
+  updatedAt: string
+}
+
+export interface TrashItem {
+  name: string
+  displayName: string
+  isDir: boolean
+  size: number
+  deletedAt: string
+}
+
 export interface RuntimeCapabilities {
   runtime: 'desktop' | 'web'
   /** 是否支持本地 ACP CLI Agent */
@@ -925,5 +946,14 @@ export interface MarkGoApi {
     remove(id: string): Promise<void>
     moveEntry(path: string, targetWorkspaceId: string): Promise<{ path: string; movedAssets: number; copiedAssets: number }>
     onChange(cb: () => void): () => void
+  }
+  /** Web 服务端跨知识库快速搜索 */
+  search?(query: string, scope: 'all' | 'current', workspace?: string): Promise<SearchHit[]>
+  /** Web 服务端回收站管理 */
+  trash?: {
+    list(): Promise<TrashItem[]>
+    restore(name: string, targetWorkspaceId?: string): Promise<string>
+    remove(name: string): Promise<void>
+    empty(): Promise<void>
   }
 }

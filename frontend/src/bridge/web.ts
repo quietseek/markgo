@@ -1,5 +1,5 @@
 // window.markgo 的 Web 服务端实现：通过 HTTP RPC + SSE 与 cmd/markgo-server 通信，不依赖 @wailsio/runtime。
-import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TyporaThemeImport, type UpdateProgress, type Workspace } from '@shared/types'
+import { WEB_CAPABILITIES, type AgentEvent, type BackupStatus, type MarkGoApi, type SearchHit, type TeamUser, type TeamUserCreate, type TeamUserPatch, type TrashItem, type TyporaThemeImport, type UpdateProgress, type Workspace } from '@shared/types'
 import { toBase64, WEB_SHORTCUTS, writeHtml, writeImage } from './shared'
 import { promptDialog } from '../lib/confirm'
 
@@ -377,6 +377,23 @@ export async function installWebBridge(): Promise<void> {
         return { path: res.path, movedAssets: res.movedAssets ?? 0, copiedAssets: res.copiedAssets ?? 0 }
       },
       onChange: (cb) => on<null>('workspaces:changed', () => cb())
+    },
+    search: async (query: string, scope: 'all' | 'current', workspace?: string) => {
+      const params = new URLSearchParams({ q: query, scope })
+      if (workspace) params.set('workspace', workspace)
+      const res = await userApi<{ hits: SearchHit[] }>('GET', `/api/search?${params.toString()}`)
+      return res.hits ?? []
+    },
+    trash: {
+      list: async () => (await userApi<{ items: TrashItem[] }>('GET', '/api/trash')).items ?? [],
+      restore: async (name: string, targetWorkspaceId?: string) =>
+        (await userApi<{ path: string }>('POST', '/api/trash/restore', { name, targetWorkspaceId })).path,
+      remove: async (name: string) => {
+        await userApi('DELETE', `/api/trash/${encodeURIComponent(name)}`)
+      },
+      empty: async () => {
+        await userApi('DELETE', '/api/trash')
+      }
     }
   }
 

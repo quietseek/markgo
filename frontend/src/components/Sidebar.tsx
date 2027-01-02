@@ -19,7 +19,9 @@ import {
   LogOut,
   PanelLeft,
   RefreshCw,
-  Settings
+  Search,
+  Settings,
+  Trash2
 } from 'lucide-react'
 import { DESKTOP_CAPABILITIES, type BackupStatus, type FileNode, type Workspace } from '@shared/types'
 import type { HeadingInfo } from './Editor'
@@ -52,6 +54,8 @@ interface Props {
   onRenameWorkspace?(ws: Workspace): void
   onDeleteWorkspace?(ws: Workspace): void
   onMoveToWorkspace?(node: FileNode): void
+  onQuickSearch?(): void
+  onOpenTrash?(): void
   onOpenFile(path: string): void
   onOpenInNewWindow(path: string): void
   onRefresh(): void
@@ -356,6 +360,11 @@ export function Sidebar(props: Props) {
                 <span>{isWeb ? activeWebWorkspace?.name || basename(props.workspace) : basename(props.workspace)}</span>
                 <ChevronDown size={12} />
               </button>
+              {props.onQuickSearch && (
+                <button className="icon-btn sm" title="快速搜索笔记（Ctrl/⌘+K）" onClick={props.onQuickSearch}>
+                  <Search size={14} />
+                </button>
+              )}
               <button className="icon-btn sm" title="新建笔记" onClick={() => props.onCreate(props.workspace!, 'file')}>
                 <FilePlus2 size={15} />
               </button>
@@ -436,8 +445,13 @@ export function Sidebar(props: Props) {
         <button className="icon-btn sm" title="关于 MarkGo" onClick={props.onAbout}>
           <Info size={15} />
         </button>
+        {props.onOpenTrash && (
+          <button className="icon-btn sm" title="回收站" onClick={props.onOpenTrash}>
+            <Trash2 size={15} />
+          </button>
+        )}
         <span className="grow" />
-        {!isWeb && props.backupEnabled && props.onBackup && (
+        {props.backupEnabled && props.onBackup && (
           <button
             className={`icon-btn sm has-dot${props.backupStatus?.state === 'running' ? ' on' : ''}`}
             title={

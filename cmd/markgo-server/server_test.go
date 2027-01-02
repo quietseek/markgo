@@ -417,9 +417,88 @@ func TestWorkspaceManagementAndIsolation(t *testing.T) {
 		t.Fatalf("expected deleting default workspace to fail")
 	}
 
-	// 6. 删除新建的知识库成功
+	// 7. 删除新建的知识库成功
 	resp, out = doReq(http.MethodDelete, "/api/workspaces/"+createdID, nil)
 	if resp.StatusCode != http.StatusOK || out["ok"] != true {
 		t.Fatalf("delete workspace failed: %+v", out)
+	}
+}
+
+func TestSearchAndTrash(t *testing.T) {
+	base := t.TempDir()
+	wsDir := filepath.Join(base, "ws")
+	data := filepath.Join(base, "data")
+	static := filepath.Join(base, "static")
+	_ = os.MkdirAll(static, 0o755)
+
+	jail, err := newPathJail(wsDir, data)
+	if err != nil {
+		t.Fatalf("newPathJail: %v", err)
+	}
+	users, _ := newUserStore(jail.dataDir)
+	defer users.Close()
+	workspaces, err := newWorkspaceStore(jail.dataDir, jail.workspace)
+	if err != nil {
+		t.Fatalf("newWorkspaceStore: %v", err)
+	}
+	defer workspaces.Close()
+	store := settings.New(jail.dataDir, settings.NewFileOrEnvKeyBox("st-secret", ""))
+	auth := newAuthManager(users, "st-secret")
+	srv := newWebServer(jail, store, auth, workspaces, static)
+	defer srv.shutdown()
+
+	ts := httptest.NewServer(srv.routes())
+	defer ts.Close()
+
+	doReq := func(method, path string, payload any) (*http.Response, map[string]any) {
+		var body []byte
+		if payload != nil {
+			body, _ = json.Marshal(payload)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+
+	notePath := filepath.Join(workspaces.defaultPath(), "golang-guide.md")
+	_ = os.WriteFile(notePath, []byte("# Go 并发指南\n使用 goroutine 和 channel 实现高并发。\n"), 0o644)
+
+	// 1. 搜索全文关键词
+	resp, out := doReq(http.MethodGet, "/api/search?q=goroutine&scope=all", nil)
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("search failed: %+v", out)
+	}
+	hits := out["hits"].([]any)
+	if len(hits) != 1 || hits[0].(map[string]any)["matchType"] != "content" {
+		t.Fatalf("unexpected search hits: %+v", hits)
+	}
+
+	// 2. 删除笔记进回收站，再从回收站列表查询并还原
+	if err := jail.trash(notePath); err != nil {
+		t.Fatalf("trash note: %v", err)
+	}
+	resp, out = doReq(http.MethodGet, "/api/trash", nil)
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("list trash failed: %+v", out)
+	}
+	items := out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 trash item, got %+v", items)
+	}
+	trashName := items[0].(map[string]any)["name"].(string)
+
+	resp, out = doReq(http.MethodPost, "/api/trash/restore", map[string]any{"name": trashName})
+	if resp.StatusCode != http.StatusOK || out["ok"] != true {
+		t.Fatalf("restore trash failed: %+v", out)
+	}
+	if _, err := os.Stat(notePath); err != nil {
+		t.Fatalf("expected restored file at %s: %v", notePath, err)
 	}
 }

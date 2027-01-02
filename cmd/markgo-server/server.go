@@ -231,6 +231,9 @@ func (s *webServer) routes() http.Handler {
 	protected.HandleFunc("/api/users/", s.auth.handleUsers)
 	protected.HandleFunc("/api/workspaces", s.handleWorkspaces)
 	protected.HandleFunc("/api/workspaces/", s.handleWorkspaces)
+	protected.HandleFunc("/api/search", s.handleSearch)
+	protected.HandleFunc("/api/trash", s.handleTrash)
+	protected.HandleFunc("/api/trash/", s.handleTrash)
 	protected.HandleFunc(files.AssetPrefix, s.handleAsset)
 	protected.HandleFunc(themes.URLPrefix, s.handleThemeAsset)
 

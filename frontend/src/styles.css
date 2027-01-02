@@ -158,6 +158,51 @@ textarea {
   background: var(--bg);
   border: 1px solid var(--border);
 }
+.mobile-drawer-backdrop {
+  display: none;
+}
+
+/* 移动端 / 窄屏 PWA 响应式抽屉布局 */
+@media (max-width: 900px) {
+  .app.web .workbench {
+    position: relative;
+  }
+  .app.web .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    background: rgba(0, 0, 0, 0.34);
+  }
+  .app.web .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    width: min(82vw, 280px);
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.22);
+  }
+  .app.web .right-panel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    z-index: 40;
+    width: min(92vw, 400px);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.22);
+  }
+}
+@media (max-width: 640px) {
+  .app.web .editor-content {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .app.web .statusbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+}
 
 /* 自绘窗口按钮 */
 .win-traffic {

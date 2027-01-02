@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, FileCode, FileOutput, Folder, Loader2, PanelLeft, Sparkles, AppWindow } from 'lucide-react'
-import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
+import { DESKTOP_CAPABILITIES, MAX_RECENT_WORKSPACES, type AppSettings, type BackupStatus, type FileNode, type SearchHit, type Workspace, type WriteProposal, type UpdateCheck } from '@shared/types'
 import { Editor, type EditorHandle, type HeadingInfo } from './components/Editor'
 import { Sidebar, type SidebarTab } from './components/Sidebar'
 import { SettingsDialog } from './components/SettingsDialog'
 import { WindowControls } from './components/WindowControls'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { Modal } from './components/Modal'
+import { QuickSearchDialog } from './components/QuickSearchDialog'
+import { TrashDialog } from './components/TrashDialog'
 import { AboutDialog, type UpdateState } from './components/AboutDialog'
 import { PublishDialog } from './components/PublishDialog'
 import { ExportDialog } from './components/ExportDialog'
@@ -63,7 +65,7 @@ export function App() {
   const [collapsedOutlineByDoc, setCollapsedOutlineByDoc] = useState<Record<string, Set<string>>>({})
   const [sourceMode, setSourceMode] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
-  const [dialog, setDialog] = useState<null | 'settings' | 'settings-publish' | 'settings-ai' | 'settings-image' | 'settings-backup' | 'publish' | 'export' | 'shortcuts' | 'about'>(null)
+  const [dialog, setDialog] = useState<null | 'settings' | 'settings-publish' | 'settings-ai' | 'settings-image' | 'settings-backup' | 'publish' | 'export' | 'shortcuts' | 'about' | 'search' | 'trash'>(null)
   const [backupStatus, setBackupStatus] = useState<BackupStatus>({ state: 'idle', uploaded: 0, deleted: 0, skipped: 0 })
   // 打开导出对话框时的文档内容
   /** 打开导出对话框时的文档快照 */
@@ -309,6 +311,33 @@ export function App() {
     void refreshWorkspaces()
     return api.workspaces.onChange(() => void refreshWorkspaces())
   }, [refreshWorkspaces])
+
+  useEffect(() => {
+    if (!api.search) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return
+      e.preventDefault()
+      setDialog((cur) => (cur === 'search' ? null : 'search'))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const openSearchHit = useCallback(async (hit: SearchHit) => {
+    setDialog(null)
+    try {
+      if (hit.workspacePath && settings?.lastWorkspace !== hit.workspacePath) {
+        await flushSave()
+        await openWorkspace(hit.workspacePath)
+        if ((api.capabilities ?? DESKTOP_CAPABILITIES).runtime === 'web') commitTabs([])
+      }
+      await requestFile(hit.path)
+    } catch (err) {
+      toast((err as Error).message || '打开笔记失败', 'error')
+    }
+  }, [settings?.lastWorkspace, flushSave, openWorkspace, commitTabs, requestFile])
 
   const requestWorkspace = useCallback(async (dir: string) => {
     try {
@@ -933,6 +962,12 @@ export function App() {
       )}
 
       <div className="workbench">
+        {isWeb && (showSidebar || showAgent) && (
+          <div
+            className="mobile-drawer-backdrop"
+            onClick={() => updateSettings({ showSidebar: false, showAgent: false })}
+          />
+        )}
         {showSidebar && (
           <Sidebar
             onToggleSidebar={isWeb ? () => handlers.current['toggle-sidebar']() : undefined}
@@ -957,6 +992,8 @@ export function App() {
             onRenameWorkspace={isWeb ? (ws) => void renameWorkspace(ws) : undefined}
             onDeleteWorkspace={isWeb ? (ws) => void deleteWorkspace(ws) : undefined}
             onMoveToWorkspace={isWeb ? (node) => setMoveNode(node) : undefined}
+            onQuickSearch={api.search ? () => setDialog('search') : undefined}
+            onOpenTrash={api.trash ? () => setDialog('trash') : undefined}
             onOpenFile={(p) => void requestFile(p)}
             onOpenInNewWindow={(p) => void requestFile(p, true)}
             onRefresh={() => refreshTree()}
@@ -1142,6 +1179,22 @@ export function App() {
             setDialog(null)
             exportHtml()
           }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'search' && (
+        <QuickSearchDialog
+          activeWorkspace={settings.lastWorkspace}
+          hasMultipleWorkspaces={workspaces.length > 1}
+          onSelect={(hit) => void openSearchHit(hit)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'trash' && (
+        <TrashDialog
+          activeWorkspaceId={workspaces.find((w) => w.path === settings.lastWorkspace)?.id}
+          activeWorkspaceName={workspaces.find((w) => w.path === settings.lastWorkspace)?.name}
+          onRestored={() => void refreshTree()}
           onClose={() => setDialog(null)}
         />
       )}
